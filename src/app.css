@@ -630,12 +630,13 @@ input[type='checkbox']:checked {
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--line-strong) 54%, transparent);
   border-radius: 6px;
-  background: rgb(var(--mini-bg-rgb) / var(--mini-opacity));
+  background: rgb(var(--mini-bg-rgb));
   background-clip: padding-box;
   box-shadow:
     0 1px 5px rgba(32, 58, 88, 0.09),
     inset 0 0 7px rgba(52, 96, 140, 0.035);
   animation: mini-shell-enter 145ms ease-out;
+  opacity: var(--mini-opacity);
   transform-origin: center;
   transition:
     opacity 140ms ease,
@@ -682,6 +683,14 @@ input[type='checkbox']:checked {
 .mini-text {
   margin: 0.28em 0;
   color: var(--ink);
+}
+
+.mini-quote {
+  margin-top: 0.34em;
+  margin-bottom: 0.34em;
+  padding-left: 0.7em;
+  border-left: 2px solid var(--line-strong);
+  color: var(--muted);
 }
 
 .mini-space {
@@ -793,8 +802,8 @@ input[type='checkbox']:checked {
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--accent);
-  cursor: pointer;
+  color: transparent;
+  cursor: default;
   box-shadow: none;
   line-height: 0;
   opacity: 0.88;
@@ -806,7 +815,7 @@ input[type='checkbox']:checked {
   border: 0;
   background: transparent;
   box-shadow: none;
-  color: var(--accent);
+  color: transparent;
   opacity: 1;
 }
 
@@ -1628,7 +1637,7 @@ input[type='checkbox']:checked {
 
   to {
     transform: scale(1);
-    opacity: 1;
+    opacity: var(--mini-opacity);
   }
 }
 

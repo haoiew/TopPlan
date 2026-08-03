@@ -197,7 +197,7 @@
   $: externalImages = images.filter((item) => item.status === 'external');
   $: text = TEXT[settings.language] ?? TEXT.zh;
   $: wordCount = (activePane === 'left' && splitOpen ? leftContent : content).replace(/\s+/g, '').length;
-  $: miniSurfaceOpacity = settings.miniNote.opacity;
+  $: miniSurfaceOpacity = miniClickThrough ? 0.3 : settings.miniNote.opacity;
   $: miniBackgroundRgb = colorToRgb(settings.miniNote.backgroundColor);
   $: miniBackgroundChannels = colorToRgbValue(settings.miniNote.backgroundColor);
   $: miniBackgroundHsv = colorToHsv(settings.miniNote.backgroundColor);
@@ -1585,9 +1585,12 @@
   onmousemove={revealScrollbars}
 >
   {#if isMiniControlWindow}
-    <button class="mini-through-control" title={text.disableClickThrough} onclick={disableMiniClickThroughFromControl}>
-      <MousePointerClick size={12} strokeWidth={1.7} aria-hidden="true" />
-    </button>
+    <button
+      class="mini-through-control"
+      title={text.disableClickThrough}
+      aria-label={text.disableClickThrough}
+      ondblclick={disableMiniClickThroughFromControl}
+    ></button>
   {:else if miniMode}
     <div class="mini-note-shell" role="group" aria-label="TopPlan mini note mode">
       {#if isMiniWindow}
@@ -1609,7 +1612,12 @@
           <X size={12} />
         </button>
       {/if}
-      <button class="mini-move-zone" title={text.moveMiniMode} onpointerdown={(event) => handleMiniPointerDown(event, 'move')}></button>
+      <button
+        class="mini-move-zone"
+        title={isMiniWindow ? text.toggleEnhancedClickThrough : text.moveMiniMode}
+        onpointerdown={(event) => handleMiniPointerDown(event, 'move')}
+        ondblclick={toggleMiniClickThrough}
+      ></button>
       <button class="mini-resize-zone mini-resize-n" aria-label="Resize north" onpointerdown={(event) => handleMiniPointerDown(event, 'resize', 'North')}></button>
       <button class="mini-resize-zone mini-resize-e" aria-label="Resize east" onpointerdown={(event) => handleMiniPointerDown(event, 'resize', 'East')}></button>
       <button class="mini-resize-zone mini-resize-s" aria-label="Resize south" onpointerdown={(event) => handleMiniPointerDown(event, 'resize', 'South')}></button>

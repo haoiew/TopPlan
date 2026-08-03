@@ -59,6 +59,10 @@ if (action === 'enable' && minis.length === 0) {
         ...settings,
         workspaceRoot: root,
         activeFilePath: second.path,
+        miniNote: {
+          ...settings.miniNote,
+          opacity: 0.65,
+        },
       },
     });
     await internals.invoke('open_mini_note_pair', { paths: [first.path, second.path] });
@@ -78,10 +82,11 @@ if (minis.length === 0) {
 if (action === 'enable') {
   const button = minis[0].locator('.mini-click-through');
   if ((await button.getAttribute('aria-pressed')) !== 'true') {
-    await button.click({ force: true });
+    await minis[0].locator('.mini-move-zone').dblclick({ force: true });
   }
   for (const mini of minis) {
     await mini.waitForFunction(() => document.querySelector('.mini-click-through')?.getAttribute('aria-pressed') === 'true');
+    await mini.waitForFunction(() => getComputedStyle(document.querySelector('.mini-note-shell')).opacity === '0.3');
   }
   const controls = await waitForPageCount(
     (page) => page.url().includes('topplanMode=mini-control'),
@@ -89,10 +94,12 @@ if (action === 'enable') {
     'A click-through control WebView was not created for every mini note',
   );
   const regularGeometry = await minis[0].evaluate(() => {
-    const buttonRect = document.querySelector('.mini-click-through').getBoundingClientRect();
+    const buttonRect = document.querySelector('.mini-move-zone').getBoundingClientRect();
     return {
-      centerX: window.screenX + buttonRect.left + buttonRect.width / 2,
-      centerY: window.screenY + buttonRect.top + buttonRect.height / 2,
+      left: window.screenX + buttonRect.left,
+      top: window.screenY + buttonRect.top,
+      width: buttonRect.width,
+      height: buttonRect.height,
     };
   });
   const firstMiniLabel = await minis[0].evaluate(() => window.__TAURI_INTERNALS__.metadata.currentWindow.label);
@@ -104,20 +111,24 @@ if (action === 'enable') {
     throw new Error(`Matching click-through control was not found for ${firstMiniLabel}`);
   }
   const controlGeometry = await matchingControl.evaluate(() => ({
-    centerX: window.screenX + window.outerWidth / 2,
-    centerY: window.screenY + window.outerHeight / 2,
+    left: window.screenX,
+    top: window.screenY,
+    width: window.outerWidth,
+    height: window.outerHeight,
   }));
-  if (Math.abs(regularGeometry.centerX - controlGeometry.centerX) > 1 || Math.abs(regularGeometry.centerY - controlGeometry.centerY) > 1) {
-    throw new Error(`Click-through icon centers differ: ${JSON.stringify({ regularGeometry, controlGeometry })}`);
+  const geometryDiffs = Object.keys(regularGeometry).map((key) => Math.abs(regularGeometry[key] - controlGeometry[key]));
+  if (geometryDiffs.some((difference) => difference > 1)) {
+    throw new Error(`Click-through top-bar geometry differs: ${JSON.stringify({ regularGeometry, controlGeometry })}`);
   }
 } else {
   const control = await waitForPage(
     (page) => page.url().includes('topplanMode=mini-control'),
     'Click-through control WebView was not found',
   );
-  await control.locator('.mini-through-control').click({ force: true });
+  await control.locator('.mini-through-control').dblclick({ force: true });
   for (const mini of minis) {
     await mini.waitForFunction(() => document.querySelector('.mini-click-through')?.getAttribute('aria-pressed') === 'false');
+    await mini.waitForFunction(() => getComputedStyle(document.querySelector('.mini-note-shell')).opacity === '0.65');
   }
   for (let attempt = 0; attempt < 100; attempt += 1) {
     if (!(await currentPages()).some((page) => page.url().includes('topplanMode=mini-control'))) break;

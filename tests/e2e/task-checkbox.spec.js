@@ -254,6 +254,33 @@ test('mini note hides time labels while keeping the task text', async ({ page })
   await expect(miniNote).not.toContainText('2026/7/21');
 });
 
+test('mini note renders blockquotes without exposing markdown markers', async ({ page }) => {
+  await loadFixture(page, ['> 上午', '> **重点事项**'].join('\n'));
+
+  await page.click('button[title="便签模式"]');
+  const quotes = page.locator('.mini-quote');
+  await expect(quotes).toHaveCount(2);
+  await expect(quotes.nth(0)).toHaveText('上午');
+  await expect(quotes.nth(1)).toHaveText('重点事项');
+  await expect(quotes.nth(0)).toHaveCSS('border-left-style', 'solid');
+  await expect(page.locator('.mini-note-content')).not.toContainText('>');
+});
+
+test('mini note opacity applies to the complete surface including its content', async ({ page }) => {
+  await loadFixture(page, ['##### 今日计划', '- [ ] 测试任务'].join('\n'));
+  await page.click('button[title="设置"]');
+  await page.locator('input[type="range"][aria-label="便签透明度"]').fill('40');
+  await expect(page.locator('.mini-opacity-row strong')).toHaveText('40%');
+  await page.click('button[title="关闭设置"]');
+
+  await page.click('button[title="便签模式"]');
+  const shell = page.locator('.mini-note-shell');
+  await expect(shell).toHaveCSS('opacity', '0.4');
+  await expect(shell).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(shell.locator('.mini-heading')).toBeVisible();
+  await expect(shell.locator('.mini-task input[type="checkbox"]')).toBeVisible();
+});
+
 test('checking a parent task checks all visually indented children', async ({ page }) => {
   const document = [
     '- [ ] 6. 建模流程梳理',
@@ -481,7 +508,7 @@ test('mini note top controls center their icons and reveal inactive controls on 
   }
 });
 
-test('active click-through control renders only the status icon on a transparent surface', async ({ page }) => {
+test('active click-through control keeps the double-click zone transparent', async ({ page }) => {
   await page.goto(`${TOPPLAN_TEST_URL}?topplanMode=mini-control&parent=bWluaS1ub3RlLXRlc3Q`);
   const control = page.locator('.mini-through-control');
   await expect(control).toBeVisible();
@@ -489,11 +516,6 @@ test('active click-through control renders only the status icon on a transparent
   const appearance = await page.evaluate(() => {
     const shellStyle = getComputedStyle(document.querySelector('.app-shell'));
     const buttonStyle = getComputedStyle(document.querySelector('.mini-through-control'));
-    const accentProbe = document.createElement('span');
-    accentProbe.style.color = 'var(--accent)';
-    document.body.append(accentProbe);
-    const accentColor = getComputedStyle(accentProbe).color;
-    accentProbe.remove();
     return {
       shellBackground: shellStyle.backgroundColor,
       shellBorder: shellStyle.borderTopWidth,
@@ -501,7 +523,6 @@ test('active click-through control renders only the status icon on a transparent
       buttonBorder: buttonStyle.borderTopWidth,
       buttonColor: buttonStyle.color,
       buttonShadow: buttonStyle.boxShadow,
-      accentColor,
       hasIcon: Boolean(document.querySelector('.mini-through-control svg')),
     };
   });
@@ -511,10 +532,9 @@ test('active click-through control renders only the status icon on a transparent
     shellBorder: '0px',
     buttonBackground: 'rgba(0, 0, 0, 0)',
     buttonBorder: '0px',
-    buttonColor: appearance.accentColor,
+    buttonColor: 'rgba(0, 0, 0, 0)',
     buttonShadow: 'none',
-    accentColor: appearance.accentColor,
-    hasIcon: true,
+    hasIcon: false,
   });
 });
 

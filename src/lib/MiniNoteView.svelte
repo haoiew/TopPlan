@@ -4,6 +4,7 @@
   type MiniLine =
     | { kind: 'heading'; key: string; text: string; level: number; visualIndent: number }
     | { kind: 'task'; key: string; text: string; checked: boolean; lineIndex: number; visualIndent: number }
+    | { kind: 'quote'; key: string; text: string; depth: number; visualIndent: number }
     | { kind: 'text'; key: string; text: string; visualIndent: number }
     | { kind: 'space'; key: string; visualIndent: number };
 
@@ -35,6 +36,11 @@
         return { kind: 'task', key, checked: task[2].toLowerCase() === 'x', text: stripInline(task[4]), lineIndex, visualIndent };
       }
 
+      const quote = line.match(/^\s*(>+)(?:\s?(.*))$/);
+      if (quote) {
+        return { kind: 'quote', key, text: stripInline(quote[2] ?? ''), depth: quote[1].length, visualIndent };
+      }
+
       const text = stripInline(line.replace(/^\s*[-*+]\s+/, ''));
       return text ? { kind: 'text', key, text, visualIndent } : { kind: 'space', key, visualIndent };
     });
@@ -63,6 +69,8 @@
         <input type="checkbox" checked={line.checked} onchange={() => toggleTask(line.lineIndex)} />
         <span>{line.text || ' '}</span>
       </div>
+    {:else if line.kind === 'quote'}
+      <div class="mini-quote" style={`margin-left: ${line.visualIndent + (line.depth - 1) * 0.85}em`}>{line.text || ' '}</div>
     {:else if line.kind === 'text'}
       <div class="mini-text" style={`margin-left: ${line.visualIndent}em`}>{line.text}</div>
     {:else}
