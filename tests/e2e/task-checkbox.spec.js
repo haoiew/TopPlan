@@ -516,13 +516,20 @@ test('active click-through control keeps the double-click zone transparent', asy
   const appearance = await page.evaluate(() => {
     const shellStyle = getComputedStyle(document.querySelector('.app-shell'));
     const buttonStyle = getComputedStyle(document.querySelector('.mini-through-control'));
+    const accentProbe = document.createElement('span');
+    accentProbe.style.color = 'var(--accent)';
+    document.body.append(accentProbe);
+    const accentColor = getComputedStyle(accentProbe).color;
+    accentProbe.remove();
     return {
       shellBackground: shellStyle.backgroundColor,
       shellBorder: shellStyle.borderTopWidth,
       buttonBackground: buttonStyle.backgroundColor,
       buttonBorder: buttonStyle.borderTopWidth,
       buttonColor: buttonStyle.color,
+      buttonOpacity: buttonStyle.opacity,
       buttonShadow: buttonStyle.boxShadow,
+      accentColor,
       hasIcon: Boolean(document.querySelector('.mini-through-control svg')),
     };
   });
@@ -532,9 +539,11 @@ test('active click-through control keeps the double-click zone transparent', asy
     shellBorder: '0px',
     buttonBackground: 'rgba(0, 0, 0, 0)',
     buttonBorder: '0px',
-    buttonColor: 'rgba(0, 0, 0, 0)',
+    buttonColor: appearance.accentColor,
+    buttonOpacity: '0.3',
     buttonShadow: 'none',
-    hasIcon: false,
+    accentColor: appearance.accentColor,
+    hasIcon: true,
   });
 });
 

@@ -40,6 +40,7 @@ const main = await waitForPage(
 );
 
 let minis = (await currentPages()).filter((page) => page.url().includes('topplanMode=mini&'));
+const openedMiniPair = minis.length === 0;
 if (action === 'enable' && minis.length === 0) {
   const files = await main.evaluate(async (root) => {
     const internals = window.__TAURI_INTERNALS__;
@@ -82,7 +83,11 @@ if (minis.length === 0) {
 if (action === 'enable') {
   const button = minis[0].locator('.mini-click-through');
   if ((await button.getAttribute('aria-pressed')) !== 'true') {
-    await minis[0].locator('.mini-move-zone').dblclick({ force: true });
+    if (openedMiniPair) {
+      await button.click({ force: true });
+    } else {
+      await minis[0].locator('.mini-move-zone').dblclick({ force: true });
+    }
   }
   for (const mini of minis) {
     await mini.waitForFunction(() => document.querySelector('.mini-click-through')?.getAttribute('aria-pressed') === 'true');
@@ -93,6 +98,10 @@ if (action === 'enable') {
     minis.length,
     'A click-through control WebView was not created for every mini note',
   );
+  for (const control of controls) {
+    await control.waitForSelector('.mini-through-control svg');
+    await control.waitForFunction(() => getComputedStyle(document.querySelector('.mini-through-control')).opacity === '0.3');
+  }
   const regularGeometry = await minis[0].evaluate(() => {
     const buttonRect = document.querySelector('.mini-move-zone').getBoundingClientRect();
     return {

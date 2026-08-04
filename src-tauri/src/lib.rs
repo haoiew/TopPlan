@@ -833,7 +833,7 @@ fn open_mini_note_window_internal(
                     state.window_styles.remove(&parent_label);
                 }
                 if let Some(control) = app_for_close.get_webview_window(&mini_control_label(&parent_label)) {
-                    let _ = control.close();
+                    let _ = close_mini_control(&control);
                 }
             }
             _ => {}
@@ -880,6 +880,12 @@ async fn open_mini_note_pair(
 
 fn mini_control_label(parent_label: &str) -> String {
     format!("mini-note-control-{parent_label}")
+}
+
+fn close_mini_control<R: tauri::Runtime>(control: &tauri::WebviewWindow<R>) -> Result<(), String> {
+    // Hide first so WebView2 does not deliver focus messages while its controller is being torn down.
+    let _ = control.hide();
+    control.close().map_err(|error| error.to_string())
 }
 
 fn mini_control_geometry(
@@ -1230,7 +1236,7 @@ fn enable_mini_note_click_through_window(
                 Ok(styles) => styles,
                 Err(error) => {
                     if let Some(control) = app.get_webview_window(&mini_control_label(parent_label)) {
-                        let _ = control.close();
+                        let _ = close_mini_control(&control);
                     }
                     return Err(error);
                 }
@@ -1243,7 +1249,7 @@ fn enable_mini_note_click_through_window(
                     restore_native_window_styles(&styles);
                     let _ = parent.set_ignore_cursor_events(false);
                     if let Some(control) = app.get_webview_window(&mini_control_label(parent_label)) {
-                        let _ = control.close();
+                        let _ = close_mini_control(&control);
                     }
                     return Err(error.to_string());
                 }
@@ -1301,7 +1307,7 @@ fn disable_all_mini_note_click_through(
 
     for (label, control) in app.webview_windows() {
         if label.starts_with("mini-note-control-") {
-            if let Err(error) = control.close() {
+            if let Err(error) = close_mini_control(&control) {
                 first_error.get_or_insert_with(|| error.to_string());
             }
         }

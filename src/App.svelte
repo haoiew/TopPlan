@@ -1590,7 +1590,9 @@
       title={text.disableClickThrough}
       aria-label={text.disableClickThrough}
       ondblclick={disableMiniClickThroughFromControl}
-    ></button>
+    >
+      <MousePointerClick size={12} strokeWidth={1.7} aria-hidden="true" />
+    </button>
   {:else if miniMode}
     <div class="mini-note-shell" role="group" aria-label="TopPlan mini note mode">
       {#if isMiniWindow}
