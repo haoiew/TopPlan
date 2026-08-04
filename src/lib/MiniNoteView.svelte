@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { normalizeEscapedInlineMarkdown, toggleTaskCheckboxAtLine, topplanVisualIndentLines } from './markdownView';
 
   type MiniLine =
@@ -9,7 +10,10 @@
     | { kind: 'space'; key: string; visualIndent: number };
 
   export let value = '';
+  export let editable = false;
   export let onChange: (value: string) => void = () => {};
+  let editor: HTMLTextAreaElement | null = null;
+  let editorWasVisible = false;
 
   function stripInline(markdown: string): string {
     return normalizeEscapedInlineMarkdown(markdown)
@@ -58,23 +62,40 @@
   }
 
   $: lines = parseLines(value);
+  $: if (editable && !editorWasVisible) {
+    editorWasVisible = true;
+    void tick().then(() => editor?.focus());
+  } else if (!editable) {
+    editorWasVisible = false;
+  }
 </script>
 
 <div class="mini-note-content" aria-label="TopPlan mini note">
-  {#each lines as line}
-    {#if line.kind === 'heading'}
-      <div class:level-one={line.level <= 2} class="mini-heading" style={`margin-left: ${line.visualIndent}em`}>{line.text}</div>
-    {:else if line.kind === 'task'}
-      <div class:done={line.checked} class="mini-task" style={`margin-left: ${line.visualIndent}em`}>
-        <input type="checkbox" checked={line.checked} onchange={() => toggleTask(line.lineIndex)} />
-        <span>{line.text || ' '}</span>
-      </div>
-    {:else if line.kind === 'quote'}
-      <div class="mini-quote" style={`margin-left: ${line.visualIndent + (line.depth - 1) * 0.85}em`}>{line.text || ' '}</div>
-    {:else if line.kind === 'text'}
-      <div class="mini-text" style={`margin-left: ${line.visualIndent}em`}>{line.text}</div>
-    {:else}
-      <div class="mini-space"></div>
-    {/if}
-  {/each}
+  {#if editable}
+    <textarea
+      class="mini-note-editor"
+      aria-label="Edit TopPlan mini note Markdown"
+      value={value}
+      bind:this={editor}
+      spellcheck="false"
+      oninput={(event) => onChange((event.currentTarget as HTMLTextAreaElement).value)}
+    ></textarea>
+  {:else}
+    {#each lines as line}
+      {#if line.kind === 'heading'}
+        <div class:level-one={line.level <= 2} class="mini-heading" style={`margin-left: ${line.visualIndent}em`}>{line.text}</div>
+      {:else if line.kind === 'task'}
+        <div class:done={line.checked} class="mini-task" style={`margin-left: ${line.visualIndent}em`}>
+          <input type="checkbox" checked={line.checked} onchange={() => toggleTask(line.lineIndex)} />
+          <span>{line.text || ' '}</span>
+        </div>
+      {:else if line.kind === 'quote'}
+        <div class="mini-quote" style={`margin-left: ${line.visualIndent + (line.depth - 1) * 0.85}em`}>{line.text || ' '}</div>
+      {:else if line.kind === 'text'}
+        <div class="mini-text" style={`margin-left: ${line.visualIndent}em`}>{line.text}</div>
+      {:else}
+        <div class="mini-space"></div>
+      {/if}
+    {/each}
+  {/if}
 </div>

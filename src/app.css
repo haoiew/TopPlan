@@ -666,6 +666,23 @@ input[type='checkbox']:checked {
   user-select: none;
 }
 
+.mini-note-editor {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0 8px 0 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  line-height: inherit;
+  user-select: text;
+  white-space: pre-wrap;
+}
+
 .mini-heading {
   margin: 0.35em 0 0.35em;
   color: var(--ink);
@@ -729,6 +746,7 @@ input[type='checkbox']:checked {
 }
 
 .mini-click-through,
+.mini-edit,
 .mini-exit,
 .mini-close {
   position: absolute;
@@ -754,6 +772,10 @@ input[type='checkbox']:checked {
   right: 7px;
 }
 
+.mini-edit {
+  right: 67px;
+}
+
 .mini-exit {
   right: 47px;
 }
@@ -763,12 +785,14 @@ input[type='checkbox']:checked {
 }
 
 .mini-note-shell:hover .mini-click-through,
+.mini-note-shell:hover .mini-edit,
 .mini-note-shell:hover .mini-exit,
 .mini-note-shell:hover .mini-close {
   opacity: 0.52;
 }
 
 .mini-click-through:hover,
+.mini-edit:hover,
 .mini-exit:hover,
 .mini-close:hover {
   background: var(--accent-soft);
@@ -781,10 +805,11 @@ input[type='checkbox']:checked {
   background: transparent;
   box-shadow: none;
   color: var(--accent-strong);
-  opacity: 0;
+  opacity: 1;
 }
 
 .mini-click-through svg,
+.mini-edit svg,
 .mini-exit svg,
 .mini-close svg,
 .mini-through-control svg {
@@ -798,7 +823,7 @@ input[type='checkbox']:checked {
   display: grid;
   width: 100%;
   height: 100%;
-  justify-items: end;
+  place-items: center;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -807,7 +832,7 @@ input[type='checkbox']:checked {
   box-shadow: none;
   line-height: 0;
   opacity: 0.3;
-  padding: 0 7px 0 0;
+  padding: 0;
   transition: color 120ms ease, opacity 120ms ease;
 }
 

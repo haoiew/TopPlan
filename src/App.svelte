@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import {
+    Check,
     Clock3,
     Code2,
     Columns2,
@@ -14,6 +15,7 @@
     NotepadText,
     PanelLeftClose,
     PanelLeftOpen,
+    Pencil,
     Pin,
     PinOff,
     Pipette,
@@ -148,6 +150,7 @@
   let sidebarOpen = false;
   let sourceMode = false;
   let miniMode = false;
+  let miniEditing = false;
   let transitionMode: TransitionMode = 'main';
   let showSettings = false;
   let showMiniColorPicker = false;
@@ -1006,6 +1009,13 @@
     }
   }
 
+  function toggleMiniEditing(): void {
+    if (miniClickThrough) {
+      return;
+    }
+    miniEditing = !miniEditing;
+  }
+
   async function disableMiniClickThroughFromControl(): Promise<void> {
     if (!isTauriRuntime || !isMiniControlWindow || !launchedMiniParentLabel) {
       return;
@@ -1026,6 +1036,7 @@
 
     await delay(transitionDuration());
     miniMode = false;
+    miniEditing = false;
     await tick();
     await delay(prefersReducedMotion() ? 0 : MAIN_ENTER_SETTLE_MS);
     transitionMode = 'main';
@@ -1589,12 +1600,26 @@
       class="mini-through-control"
       title={text.disableClickThrough}
       aria-label={text.disableClickThrough}
-      ondblclick={disableMiniClickThroughFromControl}
+      onclick={disableMiniClickThroughFromControl}
     >
       <MousePointerClick size={12} strokeWidth={1.7} aria-hidden="true" />
     </button>
   {:else if miniMode}
     <div class="mini-note-shell" role="group" aria-label="TopPlan mini note mode">
+      <button
+        class:active={miniEditing}
+        class="mini-edit"
+        title={miniEditing ? text.finishMiniNoteEdit : text.editMiniNote}
+        aria-label={miniEditing ? text.finishMiniNoteEdit : text.editMiniNote}
+        aria-pressed={miniEditing}
+        onclick={toggleMiniEditing}
+      >
+        {#if miniEditing}
+          <Check size={12} />
+        {:else}
+          <Pencil size={12} />
+        {/if}
+      </button>
       {#if isMiniWindow}
         <button
           class:active={miniClickThrough}
@@ -1616,9 +1641,8 @@
       {/if}
       <button
         class="mini-move-zone"
-        title={isMiniWindow ? text.toggleEnhancedClickThrough : text.moveMiniMode}
+        title={text.moveMiniMode}
         onpointerdown={(event) => handleMiniPointerDown(event, 'move')}
-        ondblclick={toggleMiniClickThrough}
       ></button>
       <button class="mini-resize-zone mini-resize-n" aria-label="Resize north" onpointerdown={(event) => handleMiniPointerDown(event, 'resize', 'North')}></button>
       <button class="mini-resize-zone mini-resize-e" aria-label="Resize east" onpointerdown={(event) => handleMiniPointerDown(event, 'resize', 'East')}></button>
@@ -1628,7 +1652,7 @@
       <button class="mini-resize-corner mini-resize-se" aria-label="Resize south east" onpointerdown={(event) => handleMiniPointerDown(event, 'resize', 'SouthEast')}></button>
       <button class="mini-resize-corner mini-resize-sw" aria-label="Resize south west" onpointerdown={(event) => handleMiniPointerDown(event, 'resize', 'SouthWest')}></button>
       <button class="mini-resize-corner mini-resize-nw" aria-label="Resize north west" onpointerdown={(event) => handleMiniPointerDown(event, 'resize', 'NorthWest')}></button>
-      <MiniNoteView value={content} onChange={updateContent} />
+      <MiniNoteView value={content} editable={miniEditing} onChange={updateContent} />
     </div>
   {:else}
   <header class="titlebar" role="toolbar" aria-label="TopPlan window controls" tabindex="-1" data-tauri-drag-region onpointerdown={handleTitlePointerDown}>

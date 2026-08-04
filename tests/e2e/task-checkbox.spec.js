@@ -281,6 +281,22 @@ test('mini note opacity applies to the complete surface including its content', 
   await expect(shell.locator('.mini-task input[type="checkbox"]')).toBeVisible();
 });
 
+test('mini note edit button supports modifying and deleting Markdown text', async ({ page }) => {
+  await loadFixture(page, ['##### 原始计划', '', '- [ ] 保留任务', '删除这行'].join('\n'));
+
+  await page.click('button[title="便签模式"]');
+  await page.click('button[title="编辑便签内容"]');
+  const editor = page.locator('.mini-note-editor');
+  await expect(editor).toBeVisible();
+  await editor.fill(['##### 修改后的计划', '', '- [ ] 保留任务'].join('\n'));
+
+  await expect.poll(async () => (await snapshot(page)).content).toBe(['##### 修改后的计划', '', '- [ ] 保留任务'].join('\n'));
+  await page.click('button[title="完成编辑便签"]');
+  await expect(editor).not.toBeVisible();
+  await expect(page.locator('.mini-note-content')).toContainText('修改后的计划');
+  await expect(page.locator('.mini-note-content')).not.toContainText('删除这行');
+});
+
 test('checking a parent task checks all visually indented children', async ({ page }) => {
   const document = [
     '- [ ] 6. 建模流程梳理',
@@ -476,7 +492,7 @@ test('mini note top controls center their icons and reveal inactive controls on 
   await page.click('button[title="便签模式"]');
   await expect(page.locator('.mini-note-shell')).toBeVisible();
 
-  const geometry = await page.locator('.mini-click-through, .mini-exit, .mini-close').evaluateAll((controls) => {
+  const geometry = await page.locator('.mini-edit, .mini-click-through, .mini-exit, .mini-close').evaluateAll((controls) => {
     return controls.map((control) => {
       const button = control.getBoundingClientRect();
       const icon = control.querySelector('svg').getBoundingClientRect();
@@ -491,24 +507,25 @@ test('mini note top controls center their icons and reveal inactive controls on 
     });
   });
 
-  expect(geometry).toHaveLength(3);
+  expect(geometry).toHaveLength(4);
   for (const control of geometry) {
     expect(control.deltaX, control.className).toBeLessThanOrEqual(0.5);
     expect(control.deltaY, control.className).toBeLessThanOrEqual(0.5);
     expect(control.padding, control.className).toBe('0px');
   }
   expect([...geometry].sort((a, b) => a.left - b.left).map((control) => control.className)).toEqual([
+    'mini-edit',
     'mini-exit',
     'mini-close',
     'mini-click-through',
   ]);
   await page.locator('.mini-note-shell').hover();
-  for (const selector of ['.mini-click-through', '.mini-exit', '.mini-close']) {
+  for (const selector of ['.mini-edit', '.mini-click-through', '.mini-exit', '.mini-close']) {
     await expect(page.locator(selector)).toHaveCSS('opacity', '0.52');
   }
 });
 
-test('active click-through control keeps the double-click zone transparent', async ({ page }) => {
+test('active click-through control keeps the exit button visible', async ({ page }) => {
   await page.goto(`${TOPPLAN_TEST_URL}?topplanMode=mini-control&parent=bWluaS1ub3RlLXRlc3Q`);
   const control = page.locator('.mini-through-control');
   await expect(control).toBeVisible();

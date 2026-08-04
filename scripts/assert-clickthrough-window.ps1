@@ -121,7 +121,7 @@ foreach ($mini in $minis) {
 
 $controls = @($topLevels | Where-Object {
   $_.className -eq 'Tauri Window' -and
-  ($_.rect.Right - $_.rect.Left) -gt 64 -and
+  ($_.rect.Right - $_.rect.Left) -le 64 -and
   ($_.rect.Bottom - $_.rect.Top) -le 64
 })
 if ($Mode -eq 'enabled') {
@@ -131,7 +131,7 @@ if ($Mode -eq 'enabled') {
   foreach ($control in $controls) {
     $controlWidth = $control.rect.Right - $control.rect.Left
     $controlHeight = $control.rect.Bottom - $control.rect.Top
-    if ($controlWidth -le $controlHeight -or $controlHeight -lt 12) {
+    if ($controlWidth -ne $controlHeight -or $controlWidth -lt 16) {
       throw "Unexpected control window geometry: ${controlWidth}x${controlHeight}."
     }
   }

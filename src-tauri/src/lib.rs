@@ -36,12 +36,9 @@ const MINI_WINDOW_MAX_WIDTH: f64 = 390.0;
 const MINI_WINDOW_MAX_HEIGHT: f64 = 560.0;
 const MINI_WINDOW_MARGIN: f64 = 28.0;
 const MINI_WINDOW_GAP: f64 = 12.0;
-const MINI_CONTROL_LEFT_OFFSET: f64 = 20.0;
-const MINI_CONTROL_RIGHT_OFFSET: f64 = 75.0;
+const MINI_CONTROL_SIZE: f64 = 22.0;
+const MINI_CONTROL_RIGHT_OFFSET: f64 = 31.0;
 const MINI_CONTROL_TOP_OFFSET: f64 = 7.0;
-const MINI_CONTROL_HEIGHT: f64 = 18.0;
-const MINI_CONTROL_DEFAULT_WIDTH: f64 =
-    MINI_WINDOW_WIDTH - MINI_CONTROL_LEFT_OFFSET - MINI_CONTROL_RIGHT_OFFSET;
 
 #[derive(Default)]
 struct MiniNoteWindowRegistry(Mutex<HashMap<String, String>>);
@@ -892,14 +889,11 @@ fn mini_control_geometry(
     position: PhysicalPosition<i32>,
     size: tauri::PhysicalSize<u32>,
     scale: f64,
-) -> (i32, i32, i32, i32) {
-    let left = (MINI_CONTROL_LEFT_OFFSET * scale).round().max(0.0) as i32;
-    let right = (MINI_CONTROL_RIGHT_OFFSET * scale).round().max(0.0) as i32;
-    let x = position.x + left;
+) -> (i32, i32, i32) {
+    let control_size = (MINI_CONTROL_SIZE * scale).round().max(1.0) as i32;
+    let x = position.x + size.width as i32 - (MINI_CONTROL_RIGHT_OFFSET * scale).round() as i32;
     let y = position.y + (MINI_CONTROL_TOP_OFFSET * scale).round() as i32;
-    let width = (size.width as i32 - left - right).max(1);
-    let height = (MINI_CONTROL_HEIGHT * scale).round().max(1.0) as i32;
-    (x, y, width, height)
+    (x, y, control_size)
 }
 
 fn position_mini_control(app: &AppHandle, parent_label: &str) -> Result<(), String> {
@@ -912,7 +906,7 @@ fn position_mini_control(app: &AppHandle, parent_label: &str) -> Result<(), Stri
     let position = parent.outer_position().map_err(|error| error.to_string())?;
     let size = parent.outer_size().map_err(|error| error.to_string())?;
     let scale = parent.scale_factor().map_err(|error| error.to_string())?;
-    let (x, y, width, height) = mini_control_geometry(position, size, scale);
+    let (x, y, control_size) = mini_control_geometry(position, size, scale);
     #[cfg(target_os = "windows")]
     unsafe {
         let hwnd = control.hwnd().map_err(|error| error.to_string())?;
@@ -921,8 +915,8 @@ fn position_mini_control(app: &AppHandle, parent_label: &str) -> Result<(), Stri
             Some(HWND_TOPMOST),
             x,
             y,
-            width,
-            height,
+            control_size,
+            control_size,
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         )
         .map_err(|error| error.to_string())?;
@@ -931,8 +925,8 @@ fn position_mini_control(app: &AppHandle, parent_label: &str) -> Result<(), Stri
     {
         control
             .set_size(tauri::Size::Physical(tauri::PhysicalSize::new(
-                width as u32,
-                height as u32,
+                control_size as u32,
+                control_size as u32,
             )))
             .map_err(|error| error.to_string())?;
         control
@@ -1189,7 +1183,7 @@ fn ensure_mini_control_window(app: &AppHandle, parent_label: &str) -> Result<(),
             ),
         )
         .title("TopPlan 鼠标穿透")
-        .inner_size(MINI_CONTROL_DEFAULT_WIDTH, MINI_CONTROL_HEIGHT)
+        .inner_size(MINI_CONTROL_SIZE, MINI_CONTROL_SIZE)
         .decorations(false)
         .transparent(true)
         .resizable(false)
@@ -1549,12 +1543,12 @@ mod tests {
     }
 
     #[test]
-    fn mini_control_matches_the_scaled_top_bar_double_click_zone() {
+    fn mini_control_uses_exact_scaled_square_without_windows_minimum_track_size() {
         let geometry = mini_control_geometry(
             PhysicalPosition::new(100, 50),
-            PhysicalSize::new(325, 400),
+            PhysicalSize::new(260, 320),
             1.25,
         );
-        assert_eq!(geometry, (125, 59, 206, 23));
+        assert_eq!(geometry, (321, 59, 28));
     }
 }
