@@ -1014,6 +1014,9 @@
       return;
     }
     miniEditing = !miniEditing;
+    if (miniEditing) {
+      void tick().then(() => document.querySelector<HTMLElement>('.mini-note-content.editable .mini-line-text')?.focus());
+    }
   }
 
   async function disableMiniClickThroughFromControl(): Promise<void> {

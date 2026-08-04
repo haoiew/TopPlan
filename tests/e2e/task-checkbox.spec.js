@@ -286,13 +286,18 @@ test('mini note edit button supports modifying and deleting Markdown text', asyn
 
   await page.click('button[title="便签模式"]');
   await page.click('button[title="编辑便签内容"]');
-  const editor = page.locator('.mini-note-editor');
-  await expect(editor).toBeVisible();
-  await editor.fill(['##### 修改后的计划', '', '- [ ] 保留任务'].join('\n'));
+  const heading = page.locator('.mini-heading .mini-line-text');
+  const taskText = page.locator('.mini-task .mini-line-text');
+  const deletableText = page.locator('.mini-text .mini-line-text');
+  await expect(heading).toHaveAttribute('contenteditable', 'true');
+  await expect(page.locator('.mini-note-content')).not.toContainText('#####');
+  await heading.fill('修改后的计划');
+  await taskText.fill('保留任务已修改');
+  await deletableText.fill('');
 
-  await expect.poll(async () => (await snapshot(page)).content).toBe(['##### 修改后的计划', '', '- [ ] 保留任务'].join('\n'));
+  await expect.poll(async () => (await snapshot(page)).content).toBe(['##### 修改后的计划', '', '- [ ] 保留任务已修改', ''].join('\n'));
   await page.click('button[title="完成编辑便签"]');
-  await expect(editor).not.toBeVisible();
+  await expect(heading).not.toHaveAttribute('contenteditable', 'true');
   await expect(page.locator('.mini-note-content')).toContainText('修改后的计划');
   await expect(page.locator('.mini-note-content')).not.toContainText('删除这行');
 });
@@ -460,7 +465,7 @@ test('mini note scrollbar track starts below the top controls', async ({ page })
   const scrollbarTrackTop = await miniContent.evaluate((element) => {
     return Number.parseFloat(getComputedStyle(element, '::-webkit-scrollbar-track').marginBlockStart) || 0;
   });
-  expect(scrollbarTrackTop).toBeGreaterThanOrEqual(38);
+  expect(scrollbarTrackTop).toBeGreaterThanOrEqual(46);
 });
 
 test('mini note top center is a draggable move zone', async ({ page }) => {

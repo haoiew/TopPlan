@@ -666,23 +666,6 @@ input[type='checkbox']:checked {
   user-select: none;
 }
 
-.mini-note-editor {
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  padding: 0 8px 0 0;
-  border: 0;
-  outline: 0;
-  resize: none;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  line-height: inherit;
-  user-select: text;
-  white-space: pre-wrap;
-}
-
 .mini-heading {
   margin: 0.35em 0 0.35em;
   color: var(--ink);
@@ -743,6 +726,20 @@ input[type='checkbox']:checked {
   min-width: 0;
   flex: 1;
   transition: color 170ms ease;
+}
+
+.mini-note-content.editable {
+  user-select: text;
+}
+
+.mini-note-content.editable .mini-line-text {
+  cursor: text;
+  outline: none;
+}
+
+.mini-note-content.editable .mini-line-text:focus {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent-soft) 72%, transparent);
 }
 
 .mini-click-through,
@@ -1705,7 +1702,7 @@ input[type='checkbox']:checked {
 }
 
 .mini-note-content::-webkit-scrollbar-track {
-  margin-block-start: 38px;
+  margin-block-start: 46px;
 }
 
 ::-webkit-scrollbar-thumb {
