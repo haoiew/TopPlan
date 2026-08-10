@@ -75,6 +75,7 @@
     startWindowDrag,
     startWindowResize,
     toggleAppWindows,
+    toggleMaximizeWindow,
     writeMarkdownFile,
   } from './lib/tauriClient';
   import { TEXT } from './lib/i18n';
@@ -1701,6 +1702,9 @@
       </button>
       <button class="icon-button" title={text.minimizeWindow} onclick={minimizeWindow}>
         <Minus size={14} />
+      </button>
+      <button class="icon-button" title={text.maximizeWindow} aria-label={text.maximizeWindow} onclick={toggleMaximizeWindow}>
+        <Maximize2 size={14} />
       </button>
       <button class="icon-button" title={text.hideWindow} onclick={hideWindow}>
         <SquareChevronDown size={14} />

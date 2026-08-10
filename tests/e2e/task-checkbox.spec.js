@@ -441,6 +441,17 @@ test('split view renders editable left and right documents and either close butt
   await expect(page.locator('.right-pane')).toContainText('长期计划');
 });
 
+test('titlebar places the maximize control between minimize and hide', async ({ page }) => {
+  await loadFixture(page);
+
+  const controls = await page.locator('.window-actions > button').evaluateAll((buttons) => {
+    return buttons.map((button) => button.getAttribute('aria-label') ?? button.getAttribute('title'));
+  });
+
+  expect(controls.indexOf('最大化/还原')).toBe(controls.indexOf('最小化') + 1);
+  expect(controls.indexOf('隐藏窗口')).toBe(controls.indexOf('最大化/还原') + 1);
+});
+
 test('single pane does not draw an active divider below the titlebar', async ({ page }) => {
   await loadFixture(page, ['##### 一、今日计划', '', '- [ ] 1. 测试任务'].join('\n'));
 

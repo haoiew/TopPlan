@@ -121,6 +121,11 @@ export async function minimizeWindow(): Promise<void> {
   await getCurrentWindow().minimize();
 }
 
+export async function toggleMaximizeWindow(): Promise<void> {
+  requireTauri();
+  await getCurrentWindow().toggleMaximize();
+}
+
 export async function startWindowDrag(): Promise<void> {
   requireTauri();
   await getCurrentWindow().startDragging();
