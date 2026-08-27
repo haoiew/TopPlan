@@ -26,8 +26,10 @@ Many productivity tools are built around projects, teams, and databases. TopPlan
 - Workday-aware rollover for unfinished tasks, including Chinese statutory holidays and adjusted workdays.
 - Rich-text and source Markdown editing with task lists, timestamps, links, code blocks, and local images.
 - Parent-child task completion, visual indentation, and two-document split editing.
-- Always-on-top frameless window, mini notes, opacity controls, and optional mouse click-through.
-- Local image indexing and cleanup without uploading plan content to a remote service.
+- Frameless always-on-top window controls for minimizing, maximizing/restoring, and hiding, plus mini notes, opacity controls, and optional mouse click-through.
+- Quick notes: collect scattered thoughts into per-day local Markdown files (entries separated by time headings, with pasted images), browse by day/week/month in a masonry layout, search, and edit in place.
+- Optional LLM integration with any OpenAI-compatible API (default model `mimo-v2.5`, configurable base URL and API key) to polish daily notes, summarize a day/week/month range, and export the result as a formal Markdown document.
+- Local image indexing and cleanup; note and plan content stays local by default and is only sent to the API service you configure when you actively use AI summarization (images included per your setting).
 
 ## Quick Start
 
@@ -46,7 +48,9 @@ TopPlan stays deliberately narrow: today's work should be visible, recording sho
 
 - The first launch asks for a local data folder; TopPlan does not require an account or cloud service.
 - Existing Markdown files are used directly and are not migrated into a database.
-- `.topplan/image-index.json` is a rebuildable local image index, not source data.
+- Quick notes live in the workspace `QuickNotes/` folder (configurable) with AI polished/summary versions under its `ai/` subfolder.
+- AI features activate only after you enter an API key in Settings: the key is stored in plain text in the local app config directory, and when you run a polish/summary, the selected range's text (and images by default) is sent to the API service you configured — choose your provider and model deliberately.
+- `.topplan/image-index.json` is a rebuildable local image index, not source data; AI usage statistics (`ai-usage.json`) live in the app config directory and are also rebuildable auxiliary data.
 - The repository ignores local application data and personal Markdown files stored at the repository root.
 
 ## Feedback and Contributions

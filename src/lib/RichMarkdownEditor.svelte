@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { Editor, Extension, markInputRule, markPasteRule, mergeAttributes, Node as TiptapNode } from '@tiptap/core';
+  import { Editor, Extension, markInputRule, markPasteRule, mergeAttributes, Node as TiptapNode, type MarkdownToken } from '@tiptap/core';
   import Image from '@tiptap/extension-image';
   import TaskItem from '@tiptap/extension-task-item';
   import TaskList from '@tiptap/extension-task-list';
@@ -14,15 +14,22 @@
     sourceLineAnchors,
     sourceLineAnchorsForRichBlocks,
     stripTopplanIndentComments,
+    parseMarkdownImageDestination,
+    serializeMarkdownImageDestination,
   } from './markdownView';
   import type { ImageReference } from '../types';
 
   export let value = '';
   export let images: ImageReference[] = [];
+  export let imageData: Record<string, string> = {};
   export let activeFilePath: string | null = null;
   export let zoom = 1;
+  export let editable = true;
+  export let compact = false;
   export let onChange: (value: string) => void = () => {};
-  export let onPasteImage: (event: ClipboardEvent) => Promise<boolean> = async () => false;
+  export let onBlur: () => void = () => {};
+  export let onKeydown: (event: KeyboardEvent) => boolean = () => false;
+  export let onPasteImage: (event: ClipboardEvent, insert?: (markdown: string) => void) => Promise<boolean> = async () => false;
   export let onReady: () => void = () => {};
 
   const TASK_TIMESTAMP_ATTR = 'data-topplan-time';
@@ -34,6 +41,41 @@
   const VISUAL_INDENT_NODE_TYPES = new Set(['paragraph', 'heading', 'blockquote', 'listItem', 'taskItem']);
   const SOURCE_VISUAL_INDENT_NODE_TYPES = new Set(['paragraph', 'heading', 'blockquote']);
   const LIST_ITEM_NODE_TYPES = new Set(['listItem', 'taskItem']);
+  const IMAGE_LONG_PRESS_MS = 240;
+  const IMAGE_DRAG_MOVE_THRESHOLD = 5;
+
+  type ImageDragState = {
+    element: HTMLElement;
+    sourcePos: number;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    active: boolean;
+    timer: ReturnType<typeof setTimeout> | null;
+    dropPos: number | null;
+  };
+
+  const TopPlanImage = Image.extend({
+    parseMarkdown: (token: MarkdownToken, helpers) => {
+      const destination = parseMarkdownImageDestination(String(token.href ?? ''));
+      return helpers.createNode('image', {
+        src: destination.path,
+        width: destination.width,
+        title: token.title ?? null,
+        alt: token.text ?? null,
+      });
+    },
+
+    renderMarkdown: (node) => {
+      const attrs = node.attrs ?? {};
+      const src = String(attrs.src ?? '');
+      const alt = String(attrs.alt ?? '');
+      const title = String(attrs.title ?? '');
+      const width = typeof attrs.width === 'number' ? attrs.width : Number(attrs.width);
+      const destination = serializeMarkdownImageDestination(src, Number.isFinite(width) ? width : null);
+      return title ? `![${alt}](${destination} "${title}")` : `![${alt}](${destination})`;
+    },
+  });
 
   type CursorAnchor = {
     line: number;
@@ -68,7 +110,10 @@
   let lastPointerSourceLine: number | null = null;
   let lastPointerYOffset: number | null = null;
   let preserveCursorAnchorUntil = 0;
+  let externalUpdateReleaseTimer: ReturnType<typeof setTimeout> | null = null;
   let scrollElement: HTMLElement | null = null;
+  let imageDragState: ImageDragState | null = null;
+  let imageDropIndicator: HTMLElement | null = null;
   const editorsByFile = new Map<string, Editor>();
   const renderedMarkdownByFile = new Map<string, string>();
 
@@ -292,7 +337,7 @@
   }
 
   function scrollContainer(): HTMLElement | null {
-    return host?.closest('.document-surface') as HTMLElement | null;
+    return host?.closest('.document-surface, .qn-scroll-content') as HTMLElement | null;
   }
 
   function imageMap(): Map<string, string> {
@@ -302,25 +347,32 @@
         output.set(reference.rawPath, reference.dataUrl);
       }
     }
+    for (const [rawPath, dataUrl] of Object.entries(imageData)) {
+      output.set(rawPath, dataUrl);
+    }
     return output;
   }
 
   function patchImageSources(): void {
-    if (!editor) {
+    if (!editor || editor.isDestroyed) {
       return;
     }
-    const map = imageMap();
-    editor.view.dom.querySelectorAll('img[src]').forEach((image) => {
-      const element = image as HTMLImageElement;
-      const rawSource = element.getAttribute('data-markdown-src') ?? element.getAttribute('src') ?? '';
-      if (!element.getAttribute('data-markdown-src')) {
-        element.setAttribute('data-markdown-src', rawSource);
-      }
-      const converted = map.get(rawSource);
-      if (converted) {
-        element.src = converted;
-      }
-    });
+    try {
+      const map = imageMap();
+      editor.view.dom.querySelectorAll('img[src]').forEach((image) => {
+        const element = image as HTMLImageElement;
+        const rawSource = element.getAttribute('data-markdown-src') ?? element.getAttribute('src') ?? '';
+        if (!element.getAttribute('data-markdown-src')) {
+          element.setAttribute('data-markdown-src', rawSource);
+        }
+        const converted = map.get(rawSource);
+        if (converted) {
+          element.src = converted;
+        }
+      });
+    } catch {
+      // The editor can be temporarily unmounted while switching cached files.
+    }
   }
 
   function richBlocks(): HTMLElement[] {
@@ -449,8 +501,267 @@
     }
   }
 
+  function imagePositionForElement(element: HTMLElement): number | null {
+    const currentEditor = editor;
+    if (!currentEditor || currentEditor.isDestroyed) {
+      return null;
+    }
+
+    let match: number | null = null;
+    currentEditor.state.doc.descendants((node, position) => {
+      if (node.type.name === 'image' && currentEditor.view.nodeDOM(position) === element) {
+        match = position;
+        return false;
+      }
+      return true;
+    });
+    if (match !== null) {
+      return match;
+    }
+
+    try {
+      const domPosition = currentEditor.view.posAtDOM(element, 0);
+      const candidates = [domPosition, domPosition - 1, domPosition + 1];
+      return candidates.find((position) => position >= 0 && currentEditor.state.doc.nodeAt(position)?.type.name === 'image') ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  function imageDropPosition(clientX: number, clientY: number, state: ImageDragState): number | null {
+    const currentEditor = editor;
+    if (!currentEditor || currentEditor.isDestroyed) {
+      return null;
+    }
+    const sourceNode = currentEditor.state.doc.nodeAt(state.sourcePos);
+    if (!sourceNode) {
+      return null;
+    }
+
+    const coordinates = currentEditor.view.posAtCoords({ left: clientX, top: clientY });
+    let candidate = coordinates?.pos ?? null;
+    if (candidate === null) {
+      const blocks = Array.from(currentEditor.view.dom.querySelectorAll('p, h1, h2, h3, h4, h5, h6, blockquote, pre'))
+        .map((element) => ({ element, rect: element.getBoundingClientRect() }))
+        .filter(({ rect }) => rect.height > 0)
+        .sort((left, right) => left.rect.top - right.rect.top);
+      const target = blocks.find(({ rect }) => clientY >= rect.top && clientY <= rect.bottom)
+        ?? (clientY < blocks[0]?.rect.top ? blocks[0] : blocks[blocks.length - 1]);
+      if (target) {
+        try {
+          candidate = currentEditor.view.posAtDOM(target.element, target.element.childNodes.length);
+        } catch {
+          candidate = null;
+        }
+      }
+    }
+    if (candidate === null) {
+      return null;
+    }
+    candidate = Math.max(0, Math.min(candidate, currentEditor.state.doc.content.size));
+    if (candidate >= state.sourcePos && candidate <= state.sourcePos + sourceNode.nodeSize) {
+      return null;
+    }
+
+    const resolved = currentEditor.state.doc.resolve(candidate);
+    if (resolved.parent.inlineContent) {
+      return candidate;
+    }
+
+    for (const nearby of [candidate - 1, candidate + 1]) {
+      if (nearby < 0 || nearby > currentEditor.state.doc.content.size) {
+        continue;
+      }
+      if (currentEditor.state.doc.resolve(nearby).parent.inlineContent) {
+        return nearby;
+      }
+    }
+    return null;
+  }
+
+  function moveImageNode(sourcePos: number, targetPos: number): boolean {
+    const currentEditor = editor;
+    if (!currentEditor || currentEditor.isDestroyed) {
+      return false;
+    }
+    const sourceNode = currentEditor.state.doc.nodeAt(sourcePos);
+    if (!sourceNode || sourceNode.type.name !== 'image') {
+      return false;
+    }
+    if (targetPos >= sourcePos && targetPos <= sourcePos + sourceNode.nodeSize) {
+      return false;
+    }
+
+    const insertPos = targetPos > sourcePos ? targetPos - sourceNode.nodeSize : targetPos;
+    const transaction = currentEditor.state.tr.delete(sourcePos, sourcePos + sourceNode.nodeSize);
+    if (insertPos < 0 || insertPos > transaction.doc.content.size) {
+      return false;
+    }
+
+    try {
+      transaction.insert(insertPos, sourceNode);
+    } catch {
+      return false;
+    }
+    currentEditor.view.dispatch(transaction);
+    currentEditor.commands.setNodeSelection(insertPos);
+    emitMarkdown();
+    return true;
+  }
+
+  function clearImageDropIndicator(): void {
+    imageDropIndicator?.remove();
+    imageDropIndicator = null;
+  }
+
+  function updateImageDropIndicator(position: number | null): void {
+    const currentEditor = editor;
+    if (!currentEditor || currentEditor.isDestroyed || position === null) {
+      clearImageDropIndicator();
+      return;
+    }
+
+    try {
+      const coordinates = currentEditor.view.coordsAtPos(position);
+      imageDropIndicator ??= document.createElement('div');
+      imageDropIndicator.className = 'image-drop-caret';
+      imageDropIndicator.setAttribute('aria-hidden', 'true');
+      if (!imageDropIndicator.isConnected) {
+        document.body.appendChild(imageDropIndicator);
+      }
+      imageDropIndicator.style.left = `${Math.round(coordinates.left)}px`;
+      imageDropIndicator.style.top = `${Math.round(coordinates.top)}px`;
+      imageDropIndicator.style.height = `${Math.max(18, Math.round(coordinates.bottom - coordinates.top))}px`;
+    } catch {
+      clearImageDropIndicator();
+    }
+  }
+
+  function clearImageDrag(): void {
+    const state = imageDragState;
+    if (!state) {
+      return;
+    }
+    if (state.timer) {
+      clearTimeout(state.timer);
+    }
+    state.element.removeAttribute('data-image-dragging');
+    clearImageDropIndicator();
+    imageDragState = null;
+    document.removeEventListener('pointermove', handleImagePointerMove, true);
+    document.removeEventListener('pointerup', handleImagePointerUp, true);
+    document.removeEventListener('pointercancel', handleImagePointerCancel, true);
+  }
+
+  function activateImageDrag(state: ImageDragState): void {
+    if (imageDragState !== state || state.active || !editor) {
+      return;
+    }
+    state.active = true;
+    state.element.dataset.imageDragging = 'true';
+    editor.commands.setNodeSelection(state.sourcePos);
+    editor.view.focus();
+    try {
+      state.element.setPointerCapture(state.pointerId);
+    } catch {
+      // Synthetic pointer events and browsers without capture support can skip this.
+    }
+  }
+
+  function handleImagePointerMove(event: PointerEvent): void {
+    const state = imageDragState;
+    if (!state || event.pointerId !== state.pointerId) {
+      return;
+    }
+
+    const distance = Math.hypot(event.clientX - state.startX, event.clientY - state.startY);
+    if (!state.active) {
+      if (distance > IMAGE_DRAG_MOVE_THRESHOLD) {
+        clearImageDrag();
+      }
+      return;
+    }
+
+    event.preventDefault();
+    state.dropPos = imageDropPosition(event.clientX, event.clientY, state);
+    updateImageDropIndicator(state.dropPos);
+  }
+
+  function handleImagePointerUp(event: PointerEvent): void {
+    const state = imageDragState;
+    if (!state || event.pointerId !== state.pointerId) {
+      return;
+    }
+
+    event.preventDefault();
+    if (state.active) {
+      const targetPos = state.dropPos ?? imageDropPosition(event.clientX, event.clientY, state);
+      if (targetPos !== null) {
+        moveImageNode(state.sourcePos, targetPos);
+      }
+    } else if (editor) {
+      editor.commands.setNodeSelection(state.sourcePos);
+      editor.view.focus();
+    }
+    clearImageDrag();
+  }
+
+  function handleImagePointerCancel(event: PointerEvent): void {
+    if (imageDragState?.pointerId === event.pointerId) {
+      clearImageDrag();
+    }
+  }
+
+  function startImagePointerDrag(event: PointerEvent): boolean {
+    if (!editable || event.button !== 0) {
+      return false;
+    }
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target || target.closest('[data-resize-handle]')) {
+      return false;
+    }
+    const imageElement = target.closest('[data-resize-container][data-node="image"]') as HTMLElement | null;
+    if (!imageElement || !host?.contains(imageElement)) {
+      return false;
+    }
+
+    const sourcePos = imagePositionForElement(imageElement);
+    if (sourcePos === null) {
+      return false;
+    }
+
+    clearImageDrag();
+    event.preventDefault();
+    const state: ImageDragState = {
+      element: imageElement,
+      sourcePos,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+      timer: null,
+      dropPos: null,
+    };
+    imageDragState = state;
+    document.addEventListener('pointermove', handleImagePointerMove, true);
+    document.addEventListener('pointerup', handleImagePointerUp, true);
+    document.addEventListener('pointercancel', handleImagePointerCancel, true);
+    state.timer = setTimeout(() => activateImageDrag(state), IMAGE_LONG_PRESS_MS);
+    return true;
+  }
+
+  function preventNativeImageDrag(event: DragEvent): void {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('[data-resize-container][data-node="image"]')) {
+      event.preventDefault();
+    }
+  }
+
   function handleHostPointerDown(event: PointerEvent): void {
     if (event.button !== 0) {
+      return;
+    }
+    if (startImagePointerDrag(event)) {
       return;
     }
     const target = event.target as HTMLElement | null;
@@ -583,6 +894,9 @@
         const offset = lines.slice(0, relativeLine).reduce((sum, text) => sum + text.length + 1, 0);
         return Math.min(startPosition + offset, editor.state.doc.content.size);
       }
+      if (block.element.tagName === 'LI' && !(block.element.textContent ?? '').trim()) {
+        return null;
+      }
       return editor.view.posAtDOM(block.element, 0);
     } catch {
       return null;
@@ -611,7 +925,11 @@
     }
     if (editor) {
       editor.view.dom.style.setProperty('--editor-zoom', String(nextZoom));
-      editor.view.dom.style.fontSize = `calc(17px * ${nextZoom})`;
+      if (compact) {
+        editor.view.dom.style.removeProperty('font-size');
+      } else {
+        editor.view.dom.style.fontSize = `calc(17px * ${nextZoom})`;
+      }
     }
   }
 
@@ -642,7 +960,64 @@
     if (!editor) {
       return;
     }
+    const imageMatch = markdown.trim().match(/^!\[([^\]]*)\]\(([^\s)]+)(?:\s+"[^"]*")?\)$/);
+    if (imageMatch) {
+      const destination = parseMarkdownImageDestination(imageMatch[2]);
+      editor
+        .chain()
+        .focus()
+        .setImage({ src: destination.path, alt: imageMatch[1] || undefined, width: destination.width ?? undefined })
+        .run();
+      emitMarkdown();
+      return;
+    }
     editor.chain().focus().insertContent(markdown, { contentType: 'markdown' }).run();
+    emitMarkdown();
+  }
+
+  export function insertText(text: string): void {
+    if (!editor) {
+      return;
+    }
+    editor.chain().focus().insertContent({ type: 'text', text }).run();
+    emitMarkdown();
+  }
+
+  export function insertNewline(): void {
+    if (!editor) {
+      return;
+    }
+    editor.chain().focus().enter().run();
+    emitMarkdown();
+  }
+
+  export function toggleBold(): void {
+    editor?.chain().focus().toggleBold().run();
+    emitMarkdown();
+  }
+
+  export function toggleItalic(): void {
+    editor?.chain().focus().toggleItalic().run();
+    emitMarkdown();
+  }
+
+  export function toggleStrike(): void {
+    editor?.chain().focus().toggleStrike().run();
+    emitMarkdown();
+  }
+
+  export function toggleCode(): void {
+    editor?.chain().focus().toggleCode().run();
+    emitMarkdown();
+  }
+
+  export function toggleBulletList(): void {
+    editor?.chain().focus().toggleBulletList().run();
+    emitMarkdown();
+  }
+
+  export function toggleOrderedList(): void {
+    editor?.chain().focus().toggleOrderedList().run();
     emitMarkdown();
   }
 
@@ -912,6 +1287,9 @@
     lastPointerSourceLine = null;
     lastPointerYOffset = null;
     updatingFromOutside = true;
+    if (externalUpdateReleaseTimer) {
+      clearTimeout(externalUpdateReleaseTimer);
+    }
     const parsed = editor.markdown?.parse(prepared.markdown || '\n');
     if (parsed) {
       const normalized = normalizeMarkdownDocumentForRichEditor(parsed);
@@ -927,7 +1305,10 @@
     if (prepared.markdown.trim() && !editor.getText().trim()) {
       editor.chain().setMeta('addToHistory', false).setContent(prepared.markdown, { contentType: 'markdown', emitUpdate: false }).run();
     }
-    updatingFromOutside = false;
+    externalUpdateReleaseTimer = setTimeout(() => {
+      updatingFromOutside = false;
+      externalUpdateReleaseTimer = null;
+    }, 0);
     scheduleRenderedContentPatch();
   }
 
@@ -1136,9 +1517,17 @@
         TaskItem.configure({
           nested: true,
         }),
-        Image.configure({
+        TopPlanImage.configure({
           allowBase64: true,
-          inline: false,
+          inline: true,
+          resize: {
+            enabled: true,
+            directions: ['bottom-right'],
+            minWidth: 48,
+            minHeight: 24,
+            // CSS keeps height automatic so the saved width retains the source ratio.
+            alwaysPreserveAspectRatio: false,
+          },
         }),
         Markdown.configure({
           indentation: {
@@ -1154,11 +1543,14 @@
           spellcheck: 'false',
         },
         handlePaste(_view, event) {
+          if (!editable) {
+            return false;
+          }
           const hasImage = event.clipboardData ? Array.from(event.clipboardData.items).some((item) => item.type.startsWith('image/')) : false;
           if (!hasImage) {
             return false;
           }
-          void onPasteImage(event);
+          void onPasteImage(event, (markdown) => insertMarkdown(markdown));
           return true;
         },
         handleClick(_view, _position, event) {
@@ -1168,6 +1560,9 @@
           return false;
         },
         handleKeyDown(_view: unknown, event: KeyboardEvent) {
+          if (onKeydown(event)) {
+            return true;
+          }
           hasExplicitCursorAnchor = true;
           lastPointerSourceLine = null;
           lastPointerYOffset = null;
@@ -1201,6 +1596,10 @@
           focus() {
             hasExplicitCursorAnchor = true;
             requestAnimationFrame(rememberCursorAnchor);
+            return false;
+          },
+          blur() {
+            onBlur();
             return false;
           },
           copy(view, event: ClipboardEvent) {
@@ -1239,7 +1638,12 @@
         applyZoom();
         scheduleRenderedContentPatch();
       },
+      editable,
     });
+  }
+
+  export function focus(): void {
+    editor?.view.focus();
   }
 
   function activateEditorForFile(path: string | null, nextValue: string): void {
@@ -1295,7 +1699,7 @@
     applyZoom();
   }
 
-  onMount(() => {
+    onMount(() => {
     currentEditorKey = stateKey(activeFilePath);
     editor = createEditor(host);
     editorsByFile.set(currentEditorKey, editor);
@@ -1305,6 +1709,7 @@
     onReady();
     scrollElement = scrollContainer();
     host.addEventListener('pointerdown', handleHostPointerDown, { capture: true });
+    host.addEventListener('dragstart', preventNativeImageDrag, { capture: true });
     scrollElement?.addEventListener('scroll', handleContainerScroll, { passive: true });
   });
 
@@ -1325,8 +1730,21 @@
     scheduleRenderedContentPatch();
   }
 
+  $: if (editor && imageData) {
+    scheduleRenderedContentPatch();
+  }
+
+  $: if (editor) {
+    editor.setEditable(editable);
+  }
+
   onDestroy(() => {
+    clearImageDrag();
+    if (externalUpdateReleaseTimer) {
+      clearTimeout(externalUpdateReleaseTimer);
+    }
     host?.removeEventListener('pointerdown', handleHostPointerDown, { capture: true });
+    host?.removeEventListener('dragstart', preventNativeImageDrag, { capture: true });
     scrollElement?.removeEventListener('scroll', handleContainerScroll);
     for (const instance of new Set(editorsByFile.values())) {
       instance.destroy();
@@ -1336,4 +1754,11 @@
   });
 </script>
 
-<div bind:this={host} class="rich-editor-host" style={`--editor-zoom: ${zoom}`} aria-label="Markdown rich editor"></div>
+<div
+  bind:this={host}
+  class="rich-editor-host"
+  class:rich-editor-compact={compact}
+  class:rich-editor-readonly={!editable}
+  style={`--editor-zoom: ${zoom}`}
+  aria-label="Markdown rich editor"
+></div>

@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import { enable, disable, isEnabled } from '@tauri-apps/plugin-autostart';
-import { register, type ShortcutEvent } from '@tauri-apps/plugin-global-shortcut';
+import { register, unregister, type ShortcutEvent } from '@tauri-apps/plugin-global-shortcut';
 import { getCurrentWindow, LogicalSize, type PhysicalPosition, type PhysicalSize } from '@tauri-apps/api/window';
 import type { AppSettings, ImageReference, PlanFile } from '../types';
 
@@ -41,12 +41,32 @@ export async function saveSettings(settings: AppSettings): Promise<void> {
   await invoke('save_settings', { settings });
 }
 
+export async function saveQuickCaptureState(
+  draft: string,
+  alwaysOnTop: boolean,
+  position: { x: number; y: number } | null = null,
+): Promise<void> {
+  requireTauri();
+  await invoke('save_quick_capture_state', { draft, alwaysOnTop, position });
+}
+
 export async function selectWorkspaceDir(): Promise<string | null> {
   requireTauri();
   const selected = await open({
     directory: true,
     multiple: false,
     title: 'Select TopPlan data folder',
+  });
+  return typeof selected === 'string' ? selected : null;
+}
+
+export async function selectImageFile(): Promise<string | null> {
+  requireTauri();
+  const selected = await open({
+    directory: false,
+    multiple: false,
+    title: '选择图片',
+    filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'] }],
   });
   return typeof selected === 'string' ? selected : null;
 }
@@ -91,6 +111,11 @@ export async function readLocalImageDataUrl(path: string): Promise<string> {
   return invoke<string>('read_local_image_data_url', { path });
 }
 
+export async function resolveLocalAsset(path: string): Promise<string | null> {
+  requireTauri();
+  return invoke<string | null>('resolve_local_asset', { path });
+}
+
 export async function reconcilePictureAssets(activeFilePath: string, content: string): Promise<void> {
   requireTauri();
   await invoke('reconcile_picture_assets', { activeFilePath, content });
@@ -109,6 +134,13 @@ export async function setWindowShadow(enabled: boolean): Promise<void> {
 export async function hideWindow(): Promise<void> {
   requireTauri();
   await getCurrentWindow().hide();
+}
+
+export async function showWindow(): Promise<void> {
+  requireTauri();
+  const window = getCurrentWindow();
+  await window.show();
+  await window.setFocus();
 }
 
 export async function closeWindow(): Promise<void> {
@@ -187,6 +219,11 @@ export async function setMainSplitOpen(open: boolean): Promise<void> {
   await invoke('set_main_split_open', { open });
 }
 
+export async function setMainSettingsOpen(open: boolean): Promise<void> {
+  requireTauri();
+  await invoke('set_main_settings_open', { open });
+}
+
 export function currentWindowLabel(): string {
   requireTauri();
   return getCurrentWindow().label;
@@ -255,6 +292,79 @@ export async function savePastedImage(activeFilePath: string, bytes: number[], e
   return invoke<string>('save_pasted_image', { activeFilePath, bytes, extension });
 }
 
+export interface QuickNoteDayInfo {
+  path: string;
+  name: string;
+  modifiedAtMs: number;
+  polishPath: string | null;
+  polishName: string | null;
+  polishModifiedAtMs: number | null;
+}
+
+export interface QuickNoteSummaryInfo {
+  path: string;
+  name: string;
+  modifiedAtMs: number;
+  rangeKey: string;
+}
+
+export interface QuickNotesSnapshot {
+  days: QuickNoteDayInfo[];
+  summaries: QuickNoteSummaryInfo[];
+}
+
+export type QuickNotesChangedPayload = {
+  fileName: string;
+  path: string;
+};
+
+export async function saveQuickNoteImage(workspaceRoot: string, folderPath: string | null, bytes: number[], extension: string): Promise<string> {
+  requireTauri();
+  return invoke<string>('save_quick_note_image', { workspaceRoot, folderPath, bytes, extension });
+}
+
+export async function listQuickNoteDays(workspaceRoot: string, folderPath: string | null): Promise<QuickNotesSnapshot> {
+  requireTauri();
+  return invoke<QuickNotesSnapshot>('list_quick_note_days', { workspaceRoot, folderPath });
+}
+
+export async function deleteQuickNoteFile(path: string): Promise<void> {
+  requireTauri();
+  await invoke('delete_quick_note_file', { path });
+}
+
+export async function deleteQuickNoteAiVersions(
+  workspaceRoot: string,
+  folderPath: string | null,
+  kind: 'polish' | 'summary',
+  rangeKey: string,
+): Promise<void> {
+  requireTauri();
+  await invoke('delete_quick_note_ai_versions', { workspaceRoot, folderPath, kind, rangeKey });
+}
+
+export async function emitQuickNotesChanged(payload: QuickNotesChangedPayload): Promise<void> {
+  if (isTauriRuntime) {
+    await emit('quick-notes-changed', payload);
+    return;
+  }
+  window.dispatchEvent(new CustomEvent<QuickNotesChangedPayload>('quick-notes-changed', { detail: payload }));
+}
+
+export async function onQuickNotesChanged(callback: (payload: QuickNotesChangedPayload) => void | Promise<void>): Promise<() => void> {
+  if (isTauriRuntime) {
+    return listen<QuickNotesChangedPayload>('quick-notes-changed', (event) => void callback(event.payload));
+  }
+  const handler = (event: Event): void => {
+    const payload = (event as CustomEvent<QuickNotesChangedPayload>).detail;
+    if (payload) {
+      void callback(payload);
+    }
+  };
+  window.addEventListener('quick-notes-changed', handler);
+  return () => window.removeEventListener('quick-notes-changed', handler);
+}
+
 export async function configureAutostart(enabled: boolean): Promise<boolean> {
   requireTauri();
   if (enabled) {
@@ -275,4 +385,115 @@ export async function configureGlobalHotkey(hotkey: string, callback: (event: Sh
       throw error;
     }
   }
+}
+
+export async function unregisterGlobalHotkey(hotkey: string): Promise<void> {
+  requireTauri();
+  await unregister(hotkey);
+}
+
+export async function showMainWindow(): Promise<void> {
+  requireTauri();
+  await invoke('show_main_window');
+}
+
+export async function openQuickCaptureWindow(): Promise<void> {
+  requireTauri();
+  await invoke('open_quick_capture_window');
+}
+
+export type AiMessageContent = string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }>;
+
+export interface AiMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: AiMessageContent;
+}
+
+export interface AiGenerateRequest {
+  generationId: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  messages: AiMessage[];
+  maxCompletionTokens?: number;
+  temperature?: number;
+  thinking?: boolean;
+}
+
+export interface AiUsageRecord {
+  promptTokens: number;
+  completionTokens: number;
+  cachedTokens: number;
+  estimatedCost: number;
+}
+
+export interface AiUsageSummary {
+  month: string;
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  cachedTokens: number;
+  estimatedCost: number;
+}
+
+export async function callAiStream(request: AiGenerateRequest): Promise<void> {
+  requireTauri();
+  await invoke('call_ai_stream', { request });
+}
+
+export async function cancelAiGeneration(generationId: string): Promise<void> {
+  requireTauri();
+  await invoke('cancel_ai_generation', { generationId });
+}
+
+export async function onAiChunk(callback: (payload: { generationId: string; text: string }) => void): Promise<() => void> {
+  requireTauri();
+  return listen<{ generationId: string; text: string }>('ai-chunk', (event) => callback(event.payload));
+}
+
+export async function onAiThinking(callback: (payload: { generationId: string; text: string }) => void): Promise<() => void> {
+  requireTauri();
+  return listen<{ generationId: string; text: string }>('ai-thinking', (event) => callback(event.payload));
+}
+
+export async function onAiDone(
+  callback: (payload: { generationId: string; usage: AiUsageRecord | null; content?: string }) => void,
+): Promise<() => void> {
+  requireTauri();
+  return listen<{ generationId: string; usage: AiUsageRecord | null; content?: string }>('ai-done', (event) => callback(event.payload));
+}
+
+export async function onAiError(callback: (payload: { generationId: string; message: string }) => void): Promise<() => void> {
+  requireTauri();
+  return listen<{ generationId: string; message: string }>('ai-error', (event) => callback(event.payload));
+}
+
+export async function testAiConnection(baseUrl: string, apiKey: string, model: string): Promise<{
+  ok: boolean;
+  latencyMs: number;
+  models?: string[];
+  error?: string;
+}> {
+  requireTauri();
+  return invoke('test_ai_connection', { baseUrl, apiKey, model });
+}
+
+export async function getAiUsage(): Promise<AiUsageSummary> {
+  requireTauri();
+  return invoke<AiUsageSummary>('get_ai_usage');
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  requireTauri();
+  await invoke('open_external_url', { url });
+}
+
+export async function onQuickNotesShortcut(callback: () => void): Promise<() => void> {
+  requireTauri();
+  return listen('quick-notes-shortcut', () => callback());
+}
+
+export async function onSettingsChanged(callback: () => void): Promise<() => void> {
+  requireTauri();
+  return listen('settings-changed', () => callback());
 }

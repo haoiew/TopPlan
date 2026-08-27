@@ -1684,11 +1684,13 @@ input[type='checkbox']:checked {
 .scroll-visible .mini-note-content,
 .scroll-visible .rich-editor-host,
 .scroll-visible .cm-scroller,
+.scroll-visible .settings-page-body,
 .document-surface:hover,
 .file-list:hover,
 .mini-note-content:hover,
 .rich-editor-host:hover,
-.cm-scroller:hover {
+.cm-scroller:hover,
+.settings-page-body:hover {
   scrollbar-color: rgba(116, 139, 164, 0.2) transparent;
 }
 
@@ -1777,4 +1779,3963 @@ input[type='checkbox']:checked {
     animation-duration: 1ms !important;
     transition-duration: 1ms !important;
   }
+}
+
+/* ===== 随手记（Quick Notes）与设置页样式 ===== */
+
+/* 顶栏视图切换 */
+.view-switch {
+  flex: 0 0 auto;
+  margin: 0 6px;
+}
+.view-switch button {
+  min-height: 26px;
+  min-width: 52px;
+  font-size: 12px;
+  font-weight: 560;
+  padding: 0 10px;
+}
+.view-switch button.active {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-color: var(--line);
+}
+
+/* 设置页（全窗口覆盖） */
+.settings-page {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--window-bg);
+}
+.settings-page-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 8px 9px 7px 11px;
+  border-bottom: 1px solid var(--line);
+  background: var(--titlebar-bg);
+}
+.settings-page-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 720;
+}
+.settings-tabs {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  overflow-x: auto;
+}
+.settings-tabs button {
+  min-height: 26px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0 10px;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.settings-tabs button:hover {
+  border-color: var(--line);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.settings-tabs button.active {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-color: var(--line);
+  font-weight: 600;
+}
+.settings-page-close {
+  flex: 0 0 auto;
+}
+.settings-page-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+}
+.setting-path-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin: 4px 0 6px;
+}
+.setting-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setting-text {
+  min-width: 0;
+  max-width: 150px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font-size: 11px;
+  padding: 4px 6px;
+}
+.setting-number {
+  width: 74px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font-size: 11px;
+  padding: 4px 6px;
+}
+.setting-key-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.setting-key-row .setting-text {
+  width: 120px;
+}
+.setting-note {
+  margin: 4px 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.setting-result {
+  margin: 6px 0;
+  font-size: 12px;
+}
+.setting-result.test-ok {
+  color: var(--accent-strong);
+}
+.setting-result.test-fail {
+  color: var(--danger);
+}
+.setting-actions-row {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+.setting-command-inline {
+  width: auto;
+  margin: 0;
+  padding: 0 10px;
+}
+.hotkey-capture {
+  width: 100%;
+  min-height: 30px;
+  margin: 4px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font-size: 12px;
+  text-align: center;
+}
+.hotkey-capture:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  outline: none;
+}
+.prompt-editor {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 4px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 7px 8px;
+  resize: vertical;
+}
+.usage-grid {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 14px;
+  margin: 6px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.usage-grid strong {
+  color: var(--ink);
+  font-weight: 620;
+}
+.usage-refresh {
+  margin: 2px 0 8px;
+  gap: 4px;
+  font-size: 11px;
+}
+.spin {
+  animation: qn-spin 0.9s linear infinite;
+}
+@keyframes qn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* flomo-style quick capture window */
+.quick-capture {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 42%, transparent);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.quick-capture-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 76px;
+  padding: 16px 24px 10px;
+  user-select: none;
+}
+
+.quick-capture-header h1 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 27px;
+  font-weight: 760;
+  letter-spacing: 0;
+  line-height: 1;
+}
+
+.quick-capture-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.quick-capture-icon,
+.quick-capture-tool,
+.quick-capture-format-menu button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  line-height: 0;
+  padding: 0;
+  transition: color 120ms ease, background 120ms ease, opacity 120ms ease;
+}
+
+.quick-capture-icon {
+  width: 22px;
+  height: 28px;
+  border-radius: 5px;
+}
+
+.quick-capture-icon:hover,
+.quick-capture-tool:hover,
+.quick-capture-tool.active,
+.quick-capture-format-menu button:hover {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.quick-capture-icon.active {
+  background: transparent;
+  color: var(--muted);
+}
+
+.quick-capture-icon.active:hover {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.quick-capture-editor {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 24px 12px;
+}
+
+.quick-capture-editor .rich-editor-host {
+  min-height: 100%;
+  overflow: visible;
+}
+
+.quick-capture-editor .rich-editor-host .ProseMirror {
+  width: 100%;
+  min-height: 100%;
+  padding: 0;
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1.6;
+}
+
+.quick-capture-editor .rich-editor-host .ProseMirror p {
+  margin: 0.28em 0;
+}
+
+.quick-capture-editor .rich-editor-host .ProseMirror ul,
+.quick-capture-editor .rich-editor-host .ProseMirror ol {
+  margin: 0.3em 0 0.7em;
+}
+
+.quick-capture-editor .rich-editor-host .ProseMirror img {
+  max-width: 100%;
+  border-radius: 4px;
+}
+
+.quick-capture-placeholder {
+  position: absolute;
+  top: 0;
+  left: 24px;
+  color: var(--soft);
+  font-size: 18px;
+  line-height: 1.6;
+  pointer-events: none;
+}
+
+.quick-capture-toolbar {
+  display: flex;
+  flex: 0 0 94px;
+  align-items: flex-start;
+  gap: 19px;
+  padding: 8px 41px 44px 25px;
+}
+
+.quick-capture-tool {
+  width: 26px;
+  height: 38px;
+  flex: 0 0 26px;
+  color: color-mix(in srgb, var(--muted) 86%, var(--ink));
+}
+
+.quick-capture-tool:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+
+.quick-capture-divider {
+  width: 1px;
+  height: 24px;
+  flex: 0 0 1px;
+  margin: 0 1px 0 0;
+  background: var(--line);
+}
+
+.quick-capture-send {
+  display: grid;
+  width: 67px;
+  height: 42px;
+  flex: 0 0 67px;
+  place-items: center;
+  margin-left: auto;
+  border: 0;
+  border-radius: 9px;
+  background: var(--accent-strong);
+  color: #fff;
+  cursor: pointer;
+  line-height: 0;
+  padding: 0;
+  transition: background 120ms ease, opacity 120ms ease;
+}
+
+.quick-capture-send:disabled {
+  background: #cfcfcf;
+  color: #fff;
+  cursor: default;
+}
+
+.quick-capture-format-menu {
+  position: absolute;
+  right: 243px;
+  bottom: 58px;
+  z-index: 5;
+  display: flex;
+  gap: 2px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: 0 12px 28px rgba(30, 50, 70, 0.16);
+}
+
+.quick-capture-format-menu button {
+  width: 30px;
+  height: 28px;
+  border-radius: 5px;
+}
+
+.quick-capture-error {
+  position: absolute;
+  right: 24px;
+  bottom: 70px;
+  left: 24px;
+  z-index: 4;
+  overflow: hidden;
+  color: var(--danger);
+  font-size: 11px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 随手记视图 */
+.qn-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.qn-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.qn-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 9px;
+  border-bottom: 1px solid var(--line);
+}
+.qn-range-control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.qn-range-switch {
+  margin: 0;
+  gap: 3px;
+}
+.qn-range-switch button {
+  min-height: 26px;
+  min-width: 30px;
+  font-size: 11px;
+  padding: 0 8px;
+}
+.qn-range-label {
+  max-width: 150px;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qn-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 27px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--input-bg);
+  color: var(--muted);
+  padding: 0 6px;
+}
+.qn-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  outline: none;
+}
+.qn-search-results {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.qn-search-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 7px 9px;
+  text-align: left;
+}
+.qn-search-result:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.qn-search-date {
+  color: var(--accent-strong);
+  font-size: 11px;
+  font-weight: 600;
+}
+.qn-search-snippet {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 输入区 */
+.qn-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px 4px;
+}
+.qn-composer textarea {
+  min-height: 64px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.55;
+  padding: 7px 8px;
+  resize: vertical;
+}
+.qn-composer textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  outline: none;
+}
+.qn-add-button {
+  align-self: flex-end;
+  min-height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+.qn-add-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* AI 操作区 */
+.qn-ai-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  flex-wrap: wrap;
+}
+.qn-ai-actions .bottom-icon {
+  gap: 4px;
+  min-height: 25px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+.qn-ai-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 25px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel-bg);
+  padding: 0 8px;
+}
+.qn-polish-name {
+  max-width: 220px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qn-stale {
+  border-radius: 4px;
+  background: var(--warning);
+  color: #fff;
+  font-size: 10px;
+  padding: 1px 5px;
+  opacity: 0.85;
+}
+.qn-generate {
+  color: var(--accent-strong);
+  font-weight: 560;
+}
+.qn-generate:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 流式预览 */
+.qn-stream {
+  margin: 4px 9px 8px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  padding: 8px 10px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.qn-stream-label {
+  margin: 0 0 6px;
+  color: var(--accent-strong);
+  font-size: 11px;
+  font-weight: 600;
+}
+.qn-stream-body {
+  color: var(--ink);
+  font-size: 12px;
+}
+.qn-error {
+  margin: 4px 9px 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+  font-size: 12px;
+  padding: 7px 9px;
+}
+.qn-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 14px 9px;
+  text-align: center;
+}
+
+/* AI 文档（润色版/总结版全文） */
+.qn-ai-doc {
+  margin: 4px 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel-bg);
+  padding: 10px 11px;
+}
+.qn-ai-doc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.qn-ai-doc-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 660;
+}
+
+.qn-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 2px 0;
+}
+.qn-group-date {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 680;
+}
+.qn-group-count {
+  color: var(--muted);
+  font-size: 10px;
+}
+.qn-group-delete {
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.qn-group:hover .qn-group-delete {
+  opacity: 1;
+}
+
+/* 条目卡片 */
+.qn-card {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel-bg);
+  box-shadow: var(--shadow-soft);
+  overflow: hidden;
+}
+.qn-card.qn-highlight {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  transition: box-shadow 400ms ease;
+}
+.qn-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px 2px;
+}
+.qn-card-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-strong);
+  font-size: 11px;
+  font-weight: 600;
+}
+.qn-card-actions {
+  display: inline-flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.qn-card:hover .qn-card-actions {
+  opacity: 1;
+}
+.qn-card-actions .icon-button {
+  width: 20px;
+  height: 20px;
+}
+.qn-card-body {
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 2px 9px 8px;
+  word-break: break-word;
+}
+.qn-card-body p {
+  margin: 4px 0;
+}
+.qn-card-body h2,
+.qn-card-body h3,
+.qn-card-body h4,
+.qn-card-body h5,
+.qn-card-body h6 {
+  margin: 6px 0 3px;
+  line-height: 1.3;
+}
+.qn-card-body h2 {
+  font-size: 13px;
+}
+.qn-card-body h3 {
+  font-size: 12.5px;
+}
+.qn-card-body h4,
+.qn-card-body h5,
+.qn-card-body h6 {
+  font-size: 12px;
+}
+.qn-card-body code {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--muted) 14%, transparent);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  padding: 1px 4px;
+}
+.qn-card-body pre {
+  margin: 6px 0;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: var(--surface-2);
+  padding: 7px 8px;
+}
+.qn-card-body pre code {
+  background: transparent;
+  padding: 0;
+}
+.qn-card-body a {
+  color: var(--accent-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.qn-card-body img {
+  max-width: 100%;
+  border-radius: 7px;
+  display: block;
+  margin: 6px 0;
+}
+.qn-card-body img.qn-img-missing {
+  opacity: 0.35;
+}
+.qn-card-body blockquote {
+  margin: 5px 0;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+  padding-left: 8px;
+}
+.qn-card-body .qn-list {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.qn-card-body .qn-task {
+  list-style: none;
+  margin-left: -18px;
+}
+.qn-card-body .qn-task.done {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.qn-card-body .qn-box {
+  display: inline-grid;
+  width: 11px;
+  height: 11px;
+  margin-right: 5px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 2.5px;
+  font-size: 9px;
+  line-height: 1;
+}
+
+/* 对话框与通知 */
+.qn-dialog-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+.qn-dialog {
+  width: min(300px, calc(100vw - 40px));
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel-bg);
+  box-shadow: var(--shadow);
+  padding: 13px 14px;
+}
+.qn-dialog h4 {
+  margin: 0 0 5px;
+  font-size: 13px;
+}
+.qn-dialog p {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.qn-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.qn-dialog-actions .bottom-icon {
+  width: auto;
+  min-width: max-content;
+  flex: 0 0 auto;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.qn-notify {
+  position: absolute;
+  left: 50%;
+  bottom: 46px;
+  z-index: 45;
+  transform: translateX(-50%);
+  max-width: 80vw;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--window-bg);
+  font-size: 12px;
+  padding: 7px 12px;
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ===== 调整：不透明背景 / 紧凑视图切换 / 图片预览 / AI 图标 ===== */
+
+/* 设置页与随手记视图使用实色背景（窗口透明时不再透出桌面） */
+.settings-page {
+  background: var(--surface-panel);
+}
+.qn-view {
+  background: var(--surface-panel);
+}
+.qn-empty {
+  background: var(--surface-panel);
+}
+.qn-toolbar {
+  background: var(--surface-panel);
+}
+
+/* 顶栏视图切换：紧凑选项框 */
+.view-switch {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 2px;
+  margin: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  padding: 2px;
+}
+.view-switch button {
+  min-height: 21px;
+  min-width: 38px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--soft);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 0 8px;
+  transition: background 120ms ease, color 120ms ease;
+}
+.view-switch button:hover {
+  color: var(--muted);
+}
+.view-switch button.active {
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+/* 工具栏紧凑（避免 420px 窗口溢出，保证日历按钮可点） */
+.qn-toolbar {
+  gap: 6px;
+  padding: 7px 8px;
+}
+.qn-range-control {
+  gap: 2px;
+}
+.qn-range-switch {
+  gap: 2px;
+}
+.qn-range-switch button {
+  min-height: 24px;
+  min-width: 26px;
+  font-size: 11px;
+  padding: 0 6px;
+}
+.qn-range-label {
+  max-width: 96px;
+  font-size: 11px;
+}
+.qn-search {
+  flex: 1 1 auto;
+  min-width: 64px;
+}
+
+/* AI 图标按钮（纯图标，无文字） */
+.qn-ai-icon {
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  justify-content: center;
+}
+.qn-ai-icon svg {
+  display: block;
+}
+.qn-ai-icon.active {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+/* 输入区图片预览 */
+.qn-composer-previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 0;
+}
+.qn-composer-preview {
+  position: relative;
+  width: 62px;
+  height: 62px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.qn-composer-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.qn-composer-preview img.qn-img-missing {
+  opacity: 0.35;
+}
+.qn-preview-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  cursor: pointer;
+  padding: 0;
+}
+.qn-preview-remove:hover {
+  background: rgba(0, 0, 0, 0.75);
+}
+
+/* 顶栏视图切换：文字式选项 + | 分隔，选中蓝色加粗 */
+.view-switch {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin: 0 7px;
+  white-space: nowrap;
+}
+.view-switch button {
+  min-height: 22px;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--soft);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 0 5px;
+  white-space: nowrap;
+  transition: color 120ms ease;
+}
+.view-switch button:hover {
+  color: var(--muted);
+}
+.view-switch button.active {
+  background: transparent;
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+.view-switch .view-sep {
+  color: var(--line-strong);
+  font-size: 11px;
+  line-height: 1;
+  padding: 0 1px;
+  user-select: none;
+}
+
+/* 顶栏窗口控制按钮紧凑化 */
+.titlebar .window-actions {
+  gap: 1px;
+}
+.titlebar .window-actions .icon-button {
+  width: 24px;
+  height: 24px;
+}
+
+/* 随手记输入区（TipTap） */
+.qn-composer .qn-composer-editor-host {
+  min-height: 64px;
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.55;
+  padding: 7px 8px;
+}
+.qn-composer .qn-composer-editor-host:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.qn-composer-editor {
+  outline: none;
+}
+.qn-composer-editor p {
+  margin: 2px 0;
+}
+.qn-composer-editor img {
+  max-width: 100%;
+  border-radius: 7px;
+  display: block;
+  margin: 6px 0;
+}
+
+/* 回到今天脉冲反馈 */
+.qn-range-label.qn-today-pulse {
+  color: var(--accent-strong);
+  font-weight: 700;
+  transition: color 300ms ease, font-weight 300ms ease;
+}
+
+/* 随手记输入区（textarea 源码 + 实时预览 + 高度自适应） */
+.qn-composer-input {
+  min-height: 64px;
+  max-height: 260px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  resize: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 21px;
+  padding: 7px 8px;
+}
+.qn-composer-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  outline: none;
+}
+.qn-composer-preview {
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 7px 9px;
+  word-break: break-word;
+}
+.qn-composer-preview p {
+  margin: 4px 0;
+}
+.qn-composer-preview img {
+  max-width: 100%;
+  border-radius: 7px;
+  display: block;
+  margin: 6px 0;
+}
+.qn-composer-preview img.qn-img-missing {
+  opacity: 0.35;
+}
+
+/* 顶栏视图切换绝对居中 */
+.titlebar {
+  position: relative;
+}
+.view-switch {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  margin: 0;
+}
+
+/* 随手记使用同一套 TipTap 文档，但卡片需要更紧凑的编辑密度。 */
+.rich-editor-host.rich-editor-compact {
+  min-height: 0;
+  width: 100%;
+}
+.rich-editor-host.rich-editor-compact .ProseMirror {
+  width: 100%;
+  min-height: 1.6em;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.rich-editor-host.rich-editor-compact .ProseMirror h1,
+.rich-editor-host.rich-editor-compact .ProseMirror h2,
+.rich-editor-host.rich-editor-compact .ProseMirror h3,
+.rich-editor-host.rich-editor-compact .ProseMirror h4,
+.rich-editor-host.rich-editor-compact .ProseMirror h5,
+.rich-editor-host.rich-editor-compact .ProseMirror h6 {
+  margin: 0.55em 0 0.3em;
+  line-height: 1.3;
+}
+.rich-editor-host.rich-editor-compact .ProseMirror h1 { font-size: 1.35em; }
+.rich-editor-host.rich-editor-compact .ProseMirror h2 { font-size: 1.18em; }
+.rich-editor-host.rich-editor-compact .ProseMirror h3,
+.rich-editor-host.rich-editor-compact .ProseMirror h4,
+.rich-editor-host.rich-editor-compact .ProseMirror h5,
+.rich-editor-host.rich-editor-compact .ProseMirror h6 { font-size: 1em; }
+.rich-editor-host.rich-editor-compact .ProseMirror p { margin: 0.28em 0; }
+.rich-editor-host.rich-editor-compact .ProseMirror ul,
+.rich-editor-host.rich-editor-compact .ProseMirror ol { margin: 0.3em 0 0.55em; }
+.rich-editor-host.rich-editor-compact .ProseMirror blockquote { margin: 0.45em 0; padding-left: 8px; }
+.rich-editor-host.rich-editor-compact .ProseMirror pre { margin: 0.5em 0; padding: 7px 8px; }
+.rich-editor-host.rich-editor-compact .ProseMirror img { max-height: 260px; margin: 7px 0; }
+.rich-editor-host.rich-editor-readonly .ProseMirror { cursor: default; }
+
+.qn-composer-editor-host {
+  position: relative;
+  min-height: 78px;
+  max-height: 250px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--ink);
+  padding: 9px 10px;
+}
+.qn-composer-editor-host:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.qn-composer-placeholder {
+  position: absolute;
+  top: 10px;
+  left: 11px;
+  color: var(--muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.qn-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  align-content: start;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 8px 9px 14px;
+}
+.qn-grid > .qn-group,
+.qn-grid > .qn-note {
+  grid-column: 1 / -1;
+}
+.qn-group {
+  min-width: 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  padding-top: 6px;
+}
+.qn-card {
+  min-width: 0;
+}
+.qn-card-body {
+  min-width: 0;
+  padding: 4px 9px 9px;
+}
+.qn-card-body .rich-editor-host,
+.qn-stream-body .rich-editor-host,
+.qn-ai-doc-body .rich-editor-host {
+  min-height: 0;
+}
+.qn-ai-doc {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.qn-ai-doc-body {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 2px 9px 9px;
+}
+.qn-ai-doc-body .rich-editor-host .ProseMirror {
+  font-size: 13px;
+  line-height: 1.7;
+}
+.qn-ai-image-note {
+  margin: 0 9px 6px;
+  color: var(--warning);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+@media (max-width: 560px) {
+  .qn-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 设置页布局：用一致的字段网格保持标签和控件对齐。 */
+.settings-page {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-panel);
+  color: var(--ink);
+}
+
+.settings-page-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 60px;
+  padding: 12px 18px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-panel);
+}
+
+.settings-page-head h2 {
+  flex: 0 0 auto;
+  margin: 0;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 720;
+  line-height: 1;
+}
+
+.settings-tabs {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.settings-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.settings-tabs button {
+  min-height: 34px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 560;
+  padding: 0 14px;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.settings-tabs button:hover,
+.settings-tabs button.active {
+  border-color: var(--line);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.settings-tabs button.active {
+  font-weight: 700;
+}
+
+.settings-page-head .settings-page-min,
+.settings-page-head .settings-page-close {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+}
+
+.settings-page-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 14px 24px;
+  scrollbar-color: transparent transparent;
+  scrollbar-width: thin;
+}
+
+.settings-content {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0 0 14px;
+  padding: 0 0 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+
+.settings-section:last-child {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.settings-section-heading {
+  display: flex;
+  align-items: center;
+  min-height: 20px;
+  margin-bottom: 1px;
+}
+
+.settings-section-heading h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 720;
+  letter-spacing: 0;
+}
+
+.settings-page .setting-command {
+  width: 100%;
+  min-height: 36px;
+  margin: 0;
+  gap: 9px;
+  border-color: var(--line);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  padding: 0 11px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.settings-page .setting-command > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-page .setting-command:hover {
+  border-color: var(--line-strong);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.settings-page .setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(132px, 48%);
+  align-items: center;
+  gap: 12px;
+  min-height: 34px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.settings-page .setting-row > span:first-child {
+  min-width: 0;
+  line-height: 1.45;
+}
+
+.settings-page .setting-row-toggle {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.settings-page .setting-row-control > input:not([type='checkbox']),
+.settings-page .setting-row-control > .setting-key-row {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+}
+
+.settings-page .setting-row input:not([type='checkbox']),
+.settings-page .setting-row select {
+  height: 32px;
+  min-width: 0;
+  border-color: var(--line);
+  border-radius: 7px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font-size: 12px;
+  padding: 0 9px;
+}
+
+.settings-page .setting-row input:not([type='checkbox']):focus,
+.settings-page .setting-row select:focus,
+.settings-page .hotkey-capture:focus,
+.settings-page .prompt-editor:focus {
+  border-color: var(--accent-strong);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: none;
+}
+
+.settings-page .setting-row input[type='checkbox'] {
+  justify-self: end;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  border-radius: 3px;
+}
+
+.settings-page .setting-readonly {
+  color: var(--muted);
+}
+
+.setting-choice,
+.setting-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-page .setting-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 620;
+  line-height: 1.4;
+}
+
+.settings-page .segmented-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.settings-page .theme-row {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.settings-page .segmented-row button {
+  min-height: 32px;
+  border-color: var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 560;
+}
+
+.settings-page .segmented-row button:hover,
+.settings-page .segmented-row button.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.settings-page .segmented-row button.active {
+  font-weight: 700;
+}
+
+.settings-page .mini-opacity-row strong {
+  color: var(--accent-strong);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.settings-page .setting-slider {
+  width: 100%;
+  height: 16px;
+  margin: 0;
+}
+
+.settings-page .mini-background-heading {
+  margin-top: 2px;
+}
+
+.settings-page .mini-color-presets {
+  grid-template-columns: repeat(7, 32px);
+  gap: 6px;
+  margin: 0;
+}
+
+.settings-page .mini-color-preset,
+.settings-page .mini-color-custom {
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  border-radius: 8px;
+}
+
+.settings-page .mini-color-popover {
+  position: relative;
+  inset: auto;
+  margin-top: 2px;
+  border-color: var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  box-shadow: none;
+}
+
+.settings-page .setting-path-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px;
+  gap: 6px;
+  min-height: 32px;
+  margin: 0;
+}
+
+.settings-page .setting-path {
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--muted);
+  line-height: 30px;
+  padding: 0 9px;
+}
+
+.settings-page .setting-path-row .icon-button {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+
+.settings-page .hotkey-capture {
+  width: 100%;
+  min-height: 34px;
+  margin: 0;
+  border-color: var(--line);
+  border-radius: 7px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font-size: 12px;
+  text-align: center;
+}
+
+.settings-page .setting-number {
+  width: 100%;
+  max-width: none;
+}
+
+.settings-page .setting-key-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px 30px;
+  align-items: center;
+  gap: 5px;
+}
+
+.settings-page .setting-key-row .setting-text {
+  width: 100%;
+}
+
+.settings-page .setting-key-row .icon-button {
+  width: 30px;
+  height: 30px;
+}
+
+.settings-page .setting-note {
+  margin: -2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.settings-page .setting-actions-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 2px 0 0;
+}
+
+.settings-page .setting-command-inline {
+  width: 100%;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 10px;
+}
+
+.settings-page .setting-result {
+  margin: -2px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.settings-page .usage-field {
+  margin-top: 3px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+
+.settings-page .usage-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.settings-page .usage-heading .setting-label {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.settings-page .settings-section-unit {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 520;
+  white-space: nowrap;
+}
+
+.settings-page .usage-grid {
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.settings-page .usage-grid strong {
+  font-weight: 700;
+}
+
+.settings-page .usage-refresh {
+  min-height: 28px;
+  width: auto;
+  min-width: 58px;
+  margin: 0;
+  gap: 5px;
+  padding: 0 7px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.settings-page .usage-refresh span {
+  white-space: nowrap;
+}
+
+.settings-page .prompt-editor {
+  width: 100%;
+  min-height: 148px;
+  margin: 0;
+  border-color: var(--line);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 10px 11px;
+  resize: vertical;
+}
+
+@media (max-width: 520px) {
+  .settings-page-head {
+    gap: 9px;
+    padding-right: 12px;
+    padding-left: 14px;
+  }
+
+  .settings-page-body {
+    padding: 20px 16px 28px;
+  }
+
+  .settings-page .setting-row {
+    grid-template-columns: minmax(0, 1fr) minmax(144px, 46%);
+    gap: 12px;
+  }
+}
+
+@media (max-width: 390px) {
+  .settings-page-head h2 {
+    font-size: 15px;
+  }
+
+  .settings-tabs button {
+    padding: 0 10px;
+  }
+
+  .settings-page .setting-actions-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* QuickNotes interaction/layout pass: the card body is the editor, and AI is a compact tool panel. */
+.qn-ai-panel {
+  flex: 0 0 auto;
+  min-width: 0;
+  margin: 4px 9px 6px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-2) 78%, var(--panel-bg));
+}
+.qn-ai-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 7px 0 9px;
+}
+.qn-ai-title {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+.qn-ai-title > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qn-ai-mark {
+  display: inline-grid;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 8px;
+  font-weight: 760;
+  letter-spacing: 0;
+}
+.qn-ai-panel .qn-ai-actions {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+  padding: 3px 0;
+}
+.qn-ai-panel .qn-ai-badge {
+  min-width: 0;
+  max-width: min(240px, 32vw);
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+.qn-ai-panel .qn-polish-name {
+  max-width: 100%;
+}
+.qn-ai-panel .qn-stream {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: min(220px, 24vh);
+  margin: 0 7px 7px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-radius: 6px;
+  background: var(--panel-bg);
+  padding: 6px 8px;
+}
+.qn-stream-label {
+  flex: 0 0 auto;
+  margin: 0 0 4px;
+  font-size: 10px;
+}
+.qn-stream-body {
+  min-height: 0;
+  max-height: 162px;
+  overflow-y: auto;
+}
+.qn-stream-body .rich-editor-host .ProseMirror {
+  width: 100%;
+  min-height: 1.45em;
+  box-sizing: border-box;
+  padding: 2px 3px 6px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.qn-ai-panel .qn-ai-image-note,
+.qn-ai-panel .qn-error {
+  margin: 0 7px 7px;
+}
+
+.qn-ai-doc {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: min(520px, 60vh);
+  display: flex;
+  flex-direction: column;
+  margin: 4px 9px 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  padding: 0;
+}
+.qn-ai-doc-head {
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 34px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 9px;
+  border-bottom: 0;
+  position: relative;
+}
+.qn-ai-doc-head::after {
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  height: 1px;
+  background: color-mix(in srgb, var(--line) 42%, transparent);
+  content: '';
+}
+.qn-ai-doc-head h3 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qn-ai-doc-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: min(460px, calc(60vh - 34px));
+  overflow-y: auto;
+  padding: 0 9px 7px;
+}
+.qn-ai-doc-body .rich-editor-host .ProseMirror {
+  width: 100%;
+  min-height: 1.5em;
+  box-sizing: border-box;
+  padding: 5px 0 10px;
+  font-size: 12px;
+  line-height: 1.58;
+}
+
+.qn-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  overflow-y: auto;
+  padding: 6px 9px 16px;
+}
+.qn-day-group {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.qn-group {
+  min-width: 0;
+  min-height: 28px;
+  box-sizing: border-box;
+  border-top: 0;
+  padding: 6px 2px 3px;
+}
+.qn-group-date {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qn-group-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.qn-group-actions .qn-group-delete {
+  margin-left: 0;
+}
+.qn-version-toggle {
+  position: relative;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  place-items: center;
+  color: var(--accent-strong);
+  line-height: 0;
+}
+.qn-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  align-items: start;
+  gap: 8px;
+}
+.qn-card {
+  min-width: 0;
+  min-height: 82px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 8px;
+  box-shadow: none;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.qn-card:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--line));
+  background: color-mix(in srgb, var(--accent-soft) 24%, var(--panel-bg));
+}
+.qn-card-head {
+  flex: 0 0 auto;
+  min-height: 27px;
+  box-sizing: border-box;
+  padding: 5px 8px 2px;
+}
+.qn-card-head-meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+.qn-card-save-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.qn-card-save-state-done {
+  color: var(--accent-strong);
+}
+.qn-card-actions {
+  opacity: 0;
+}
+.qn-card:hover .qn-card-actions,
+.qn-card:focus-within .qn-card-actions {
+  opacity: 1;
+}
+.qn-card-actions .icon-button {
+  width: 20px;
+  height: 20px;
+}
+.qn-card-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 50px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 0;
+}
+.qn-card-body .rich-editor-host {
+  min-height: 0;
+  width: 100%;
+}
+.qn-card-body .rich-editor-host.rich-editor-compact .ProseMirror {
+  width: 100%;
+  min-height: 2.25em;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 3px 9px 8px;
+  font-size: 11px;
+  line-height: 1.48;
+  overflow-wrap: anywhere;
+}
+.qn-card-body .rich-editor-host .ProseMirror p {
+  margin: 0.2em 0;
+}
+.qn-card-body .rich-editor-host .ProseMirror h1,
+.qn-card-body .rich-editor-host .ProseMirror h2,
+.qn-card-body .rich-editor-host .ProseMirror h3,
+.qn-card-body .rich-editor-host .ProseMirror h4,
+.qn-card-body .rich-editor-host .ProseMirror h5,
+.qn-card-body .rich-editor-host .ProseMirror h6 {
+  margin: 0.45em 0 0.25em;
+  line-height: 1.28;
+}
+.qn-card-body .rich-editor-host .ProseMirror h1 { font-size: 1.3em; }
+.qn-card-body .rich-editor-host .ProseMirror h2 { font-size: 1.16em; }
+.qn-card-body .rich-editor-host .ProseMirror h3,
+.qn-card-body .rich-editor-host .ProseMirror h4,
+.qn-card-body .rich-editor-host .ProseMirror h5,
+.qn-card-body .rich-editor-host .ProseMirror h6 { font-size: 1em; }
+.qn-card-body .rich-editor-host .ProseMirror ul,
+.qn-card-body .rich-editor-host .ProseMirror ol {
+  margin: 0.2em 0 0.42em;
+}
+.qn-card-body .rich-editor-host .ProseMirror blockquote {
+  margin: 0.35em 0;
+  padding-left: 7px;
+}
+.qn-card-body .rich-editor-host .ProseMirror pre {
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0.4em 0;
+  padding: 5px 6px;
+}
+.qn-card-body .rich-editor-host .ProseMirror img {
+  max-width: 100%;
+  max-height: 128px;
+  margin: 5px 0;
+  object-fit: contain;
+  object-position: left center;
+}
+.qn-card-body .rich-editor-host .ProseMirror table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0.45em 0;
+}
+
+@media (hover: none) {
+  .qn-card-actions,
+  .qn-group-delete {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 560px) {
+  .titlebar .view-switch {
+    position: static;
+    flex: 0 0 auto;
+    transform: none;
+    margin: 0;
+  }
+  .titlebar .identity-copy {
+    max-width: 108px;
+  }
+  .titlebar .document-title {
+    max-width: 108px;
+  }
+  .qn-ai-panel-head {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    padding-top: 3px;
+    padding-bottom: 2px;
+  }
+  .qn-ai-title {
+    flex: 1 1 72px;
+    min-height: 27px;
+  }
+  .qn-ai-panel .qn-ai-actions {
+    flex: 1 1 170px;
+  }
+  .qn-card-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qn-card-body {
+    max-height: 200px;
+  }
+}
+
+/* Final QuickNotes density pass: cards own their full height; the list owns scrolling. */
+.qn-card {
+  overflow: visible;
+}
+.qn-card-body {
+  flex: 0 0 auto;
+  min-height: 50px;
+  max-height: none;
+  overflow: visible;
+}
+.qn-card-body .rich-editor-host .ProseMirror {
+  overflow: visible;
+}
+.qn-card-body .rich-editor-host .ProseMirror pre {
+  overflow: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.qn-card-body .rich-editor-host .ProseMirror img {
+  width: auto;
+  max-width: 100%;
+  max-height: none;
+  height: auto;
+  object-fit: contain;
+}
+.qn-card-body .rich-editor-host .ProseMirror table {
+  display: table;
+  width: 100%;
+  max-width: 100%;
+  table-layout: fixed;
+  overflow: visible;
+  word-break: break-word;
+}
+
+.qn-ai-panel {
+  margin: 0 9px 3px;
+  overflow: visible;
+  border: 0;
+  border-left: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.qn-ai-panel-head {
+  min-height: 26px;
+  justify-content: flex-end;
+  gap: 3px;
+  padding: 0;
+}
+.qn-ai-panel .qn-ai-actions {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 0;
+}
+.qn-ai-panel .qn-ai-badge {
+  flex: 0 0 6px;
+  width: 6px;
+  min-height: 6px;
+  max-width: 6px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  padding: 0;
+}
+.qn-ai-panel .qn-polish-name {
+  display: none;
+}
+.qn-ai-panel .qn-stale {
+  display: block;
+  width: 6px;
+  height: 6px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--warning);
+  font-size: 0;
+  padding: 0;
+}
+.qn-ai-panel .qn-ai-icon,
+.qn-ai-panel .bottom-icon {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+}
+.qn-ai-panel .bottom-icon span {
+  display: none;
+}
+
+/* 随手记快速切换侧栏 */
+.qn-view {
+  position: relative;
+}
+.qn-sidebar-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  border: 0;
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+  cursor: default;
+  padding: 0;
+}
+.qn-sidebar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 31;
+  display: flex;
+  width: min(306px, calc(100% - 24px));
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+  background: var(--surface-panel);
+  box-shadow: 10px 0 24px rgba(24, 44, 64, 0.13);
+}
+.qn-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 54px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 12px 9px 15px;
+}
+.qn-sidebar-head h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.qn-sidebar-head span {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.2;
+}
+.qn-sidebar-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 7px 14px;
+}
+.qn-sidebar-item {
+  display: flex;
+  align-items: center;
+  min-height: 58px;
+  --qn-sidebar-bg: var(--surface-panel);
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--ink);
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.qn-sidebar-item:hover,
+.qn-sidebar-item:focus-within {
+  --qn-sidebar-bg: var(--surface-2);
+  border-color: var(--line);
+  background: var(--surface-2);
+}
+.qn-sidebar-item.active {
+  --qn-sidebar-bg: color-mix(in srgb, var(--accent-soft) 62%, var(--surface-panel));
+  border-color: color-mix(in srgb, var(--accent) 54%, var(--line));
+  background: color-mix(in srgb, var(--accent-soft) 62%, var(--surface-panel));
+}
+.qn-sidebar-item-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  align-self: stretch;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 9px 7px 8px 9px;
+  text-align: left;
+}
+.qn-sidebar-select {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+.qn-sidebar-title {
+  display: block;
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 620;
+  line-height: 1.35;
+  padding-right: 0;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+.qn-sidebar-title.overflowing {
+  padding-right: 1.25em;
+}
+.qn-sidebar-title.overflowing::after {
+  position: absolute;
+  top: 0;
+  right: 0;
+  content: "..";
+  background: var(--qn-sidebar-bg);
+  color: var(--ink);
+  line-height: inherit;
+  padding-left: 0.2em;
+}
+.qn-sidebar-date,
+.qn-sidebar-count {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.2;
+}
+.qn-sidebar-count {
+  color: var(--accent-strong);
+}
+.qn-title-edit {
+  flex: 0 0 25px;
+  width: 25px;
+  height: 25px;
+  margin-right: 5px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease, background 120ms ease;
+}
+.qn-sidebar-item:hover .qn-title-edit,
+.qn-sidebar-item:focus-within .qn-title-edit {
+  opacity: 1;
+  pointer-events: auto;
+}
+.qn-sidebar-title-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  background: var(--input-bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  outline: none;
+  padding: 4px 6px;
+}
+.qn-sidebar-empty {
+  margin: 30px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.qn-sidebar-loading {
+  display: block;
+  margin: 4px 10px;
+  color: var(--muted);
+  font-size: 10px;
+  text-align: center;
+}
+.qn-range-label.active {
+  color: var(--accent-strong);
+}
+.qn-today-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  min-height: 25px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--accent-strong);
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 620;
+  line-height: 1;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+.qn-today-button:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+@media (hover: none) {
+  .qn-title-edit {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .qn-sidebar {
+    width: min(288px, calc(100% - 18px));
+  }
+  .qn-today-button span {
+    display: none;
+  }
+}
+.qn-ai-panel .qn-stream {
+  max-height: none;
+  margin: 2px 0 4px;
+  overflow: visible;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, var(--accent));
+  border-radius: 7px;
+  background: var(--panel-bg);
+  padding: 6px 8px;
+}
+.qn-ai-panel .qn-stream-body {
+  max-height: none;
+  overflow: visible;
+}
+.qn-ai-panel .qn-stream-body .rich-editor-host .ProseMirror {
+  min-height: 1.45em;
+  padding: 2px 3px 5px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.qn-ai-panel .qn-ai-image-note,
+.qn-ai-panel .qn-error {
+  margin: 2px 0 4px;
+}
+
+.qn-composer-editor-host .ProseMirror img {
+  width: auto;
+  max-width: 100%;
+  max-height: 180px;
+  height: auto;
+  object-fit: contain;
+  object-position: left center;
+}
+
+@media (max-width: 560px) {
+  .qn-ai-panel-head {
+    min-height: 25px;
+    padding: 0;
+  }
+  .qn-card-body {
+    max-height: none;
+  }
+}
+
+/* AI generation status stays in one frame; output is added only after the first chunk. */
+.qn-ai-panel .qn-stream {
+  margin: 3px 0 7px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--line));
+  border-radius: 8px;
+  background: var(--panel-bg);
+  padding: 7px 9px 8px;
+}
+.qn-stream-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.qn-stream-label {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0;
+  margin: 0;
+  color: var(--accent-strong);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.qn-loading-dots {
+  display: inline-flex;
+  width: 16px;
+  align-items: center;
+  justify-content: flex-start;
+}
+.qn-loading-dots span {
+  display: inline-block;
+  color: currentColor;
+  opacity: 0.25;
+  animation: qn-loading-dot 1.05s ease-in-out infinite;
+}
+.qn-loading-dots span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+.qn-loading-dots span:nth-child(3) {
+  animation-delay: 0.32s;
+}
+@keyframes qn-loading-dot {
+  0%,
+  35%,
+  100% {
+    opacity: 0.25;
+  }
+  15% {
+    opacity: 1;
+  }
+}
+.qn-stream-head .qn-ai-actions,
+.qn-ai-doc-head .qn-ai-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-left: auto;
+  padding: 0;
+}
+.qn-stream-metrics {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.qn-stream-metrics-separator {
+  color: color-mix(in srgb, var(--muted) 64%, transparent);
+}
+.qn-stream-head .qn-ai-actions {
+  margin-left: 0;
+}
+.qn-stream-head .qn-ai-actions .bottom-icon,
+.qn-ai-doc-head .qn-ai-actions .bottom-icon {
+  width: 25px;
+  height: 25px;
+  min-height: 25px;
+  padding: 0;
+}
+.qn-ai-panel .qn-stream-body {
+  margin-top: 8px;
+  padding-top: 5px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+}
+.qn-ai-panel .qn-stream-body .rich-editor-host .ProseMirror {
+  min-height: 1.45em;
+  padding: 2px 3px 4px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.qn-ai-panel .qn-ai-image-note {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+.qn-ai-panel .qn-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 3px 0 7px;
+  padding: 7px 9px;
+}
+.qn-ai-panel .qn-error > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.qn-ai-doc-head .qn-ai-actions {
+  flex-wrap: nowrap;
+}
+.qn-ai-icon,
+.qn-version-toggle {
+  position: relative;
+  display: grid;
+  place-items: center;
+  line-height: 0;
+}
+.qn-ai-icon .qn-ai-spark,
+.qn-version-toggle .qn-ai-spark {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+.qn-ai-icon .qn-ai-glyph,
+.qn-version-toggle .qn-ai-glyph {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: inline-block;
+  box-sizing: border-box;
+  border-radius: 2px;
+  background: var(--panel-bg);
+  color: currentColor;
+  font-size: 5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  padding: 0 0.5px;
+}
+.qn-toolbar .qn-search-ai-button .qn-ai-glyph {
+  top: 4px;
+  right: 4px;
+  font-size: 5px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .qn-loading-dots span {
+    animation: none;
+    opacity: 0.65;
+  }
+}
+
+/* Compact flomo-like capture surface. The native window is transparent, so the
+   rounded root also defines the visible window silhouette. */
+.quick-capture {
+  border-radius: 14px;
+  border-color: color-mix(in srgb, var(--line-strong) 48%, transparent);
+  box-shadow: 0 8px 20px rgba(26, 45, 70, 0.18), 0 0 0 1px rgba(117, 171, 226, 0.08);
+  background: var(--surface);
+  filter: drop-shadow(0 3px 8px rgba(26, 45, 70, 0.12));
+}
+.quick-capture-header {
+  min-height: 54px;
+  padding: 13px 17px 7px;
+}
+.quick-capture-header h1 {
+  font-size: 22px;
+}
+.quick-capture-actions {
+  gap: 5px;
+}
+.quick-capture-icon {
+  width: 22px;
+  height: 25px;
+}
+.quick-capture-editor {
+  padding: 0 17px 8px;
+}
+.quick-capture-editor .rich-editor-host .ProseMirror {
+  font-size: 15px;
+  line-height: 1.55;
+}
+.quick-capture-placeholder {
+  left: 17px;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.quick-capture-toolbar {
+  flex-basis: 50px;
+  gap: 12px;
+  padding: 5px 14px 10px;
+}
+.quick-capture-tool {
+  width: 23px;
+  height: 32px;
+  flex-basis: 23px;
+}
+.quick-capture-divider {
+  height: 21px;
+  margin-top: 1px;
+}
+.quick-capture-send {
+  width: 50px;
+  height: 34px;
+  flex-basis: 50px;
+  border-radius: 8px;
+}
+.quick-capture-send svg {
+  width: 21px;
+  height: 21px;
+}
+.quick-capture-format-menu {
+  right: 173px;
+  bottom: 38px;
+}
+.quick-capture-error {
+  right: 17px;
+  bottom: 40px;
+  left: 17px;
+}
+
+/* Main quick-notes composer: one framed input with the capture toolbar inside. */
+.qn-composer {
+  padding: 8px 9px 4px;
+}
+.qn-composer-box {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--input-bg);
+}
+.qn-composer-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.qn-composer .qn-composer-editor-host {
+  min-height: 63px;
+  max-height: 150px;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 9px 3px;
+}
+.qn-composer .qn-composer-editor-host:focus-within {
+  border-color: transparent;
+  box-shadow: none;
+}
+.qn-composer .qn-composer-editor-host .ProseMirror {
+  min-height: 1.5em;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.qn-composer-placeholder {
+  top: 8px;
+  left: 9px;
+}
+.qn-composer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 45px;
+  padding: 4px 8px 5px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+}
+.qn-composer-tool {
+  display: grid;
+  width: 23px;
+  height: 29px;
+  flex: 0 0 23px;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  line-height: 0;
+  padding: 0;
+  transition: color 120ms ease, background 120ms ease, opacity 120ms ease;
+}
+.qn-composer-tool:hover,
+.qn-composer-tool.active {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.qn-composer-tool:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+.qn-composer-divider {
+  width: 1px;
+  height: 21px;
+  flex: 0 0 1px;
+  margin: 0 1px;
+  background: var(--line);
+}
+.qn-composer-send {
+  display: grid;
+  width: 50px;
+  height: 33px;
+  flex: 0 0 50px;
+  place-items: center;
+  align-self: center;
+  margin-left: auto;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent-strong);
+  color: #fff;
+  cursor: pointer;
+  line-height: 0;
+  padding: 0;
+  transition: background 120ms ease, opacity 120ms ease;
+}
+.qn-composer-send:disabled {
+  background: #cfcfcf;
+  color: #fff;
+  cursor: default;
+}
+.qn-composer-send-label {
+  display: none;
+}
+.qn-composer-format-menu {
+  position: absolute;
+  right: 153px;
+  bottom: 48px;
+  z-index: 4;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: 0 10px 24px rgba(30, 50, 70, 0.14);
+}
+.qn-composer-format-menu button {
+  display: grid;
+  width: 28px;
+  height: 26px;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0;
+}
+.qn-composer-format-menu button:hover {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+/* The AI action sits beside the search field; the compact panel remains for
+   generated-document actions and streaming/error feedback. */
+.qn-search-ai-button {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--accent-strong);
+  cursor: pointer;
+  line-height: 0;
+  padding: 0;
+  transition: background 120ms ease, color 120ms ease;
+}
+.qn-search-ai-button:hover,
+.qn-search-ai-button:focus-visible {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  outline: none;
+}
+.qn-search-ai-button svg {
+  display: block;
+}
+
+/* Keep a transparent gutter around the panel so its CSS shadow has pixels to
+   paint into. The native capture window is slightly larger than the panel. */
+html.quick-capture-window,
+html.quick-capture-window body {
+  overflow: hidden;
+  background: transparent !important;
+}
+html.quick-capture-window body #app {
+  isolation: isolate;
+  overflow: visible;
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+  border-radius: 0;
+  background: transparent !important;
+  clip-path: none;
+}
+html.quick-capture-window .quick-capture {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  clip-path: none;
+}
+
+/* Reference-scale capture controls: top controls -20%, bottom controls -30%. */
+.quick-capture-header {
+  min-height: 46px;
+  padding: 10px 14px 5px;
+}
+.quick-capture-header h1 {
+  font-size: 18px;
+}
+.quick-capture-actions {
+  gap: 3px;
+}
+.quick-capture-icon {
+  width: 18px;
+  height: 21px;
+  border-radius: 4px;
+}
+.quick-capture-icon > svg {
+  width: 15px;
+  height: 15px;
+}
+.quick-capture-editor {
+  padding: 0 14px 5px;
+}
+.quick-capture-placeholder {
+  left: 14px;
+}
+.quick-capture-toolbar {
+  flex-basis: 42px;
+  gap: 9px;
+  padding: 3px 11px 7px;
+}
+.quick-capture-tool {
+  width: 18px;
+  height: 25px;
+  flex-basis: 18px;
+}
+.quick-capture-tool > svg {
+  width: 18px;
+  height: 18px;
+}
+.quick-capture-divider {
+  height: 17px;
+  margin-top: 0;
+}
+.quick-capture-send {
+  width: 36px;
+  height: 26px;
+  flex-basis: 36px;
+  border-radius: 6px;
+}
+.quick-capture-send > svg {
+  width: 12px;
+  height: 12px;
+  transform: translate(0.5px, -0.5px);
+}
+.quick-capture-format-menu {
+  right: 124px;
+  bottom: 31px;
+}
+.quick-capture-format-menu button {
+  width: 24px;
+  height: 22px;
+}
+.quick-capture-format-menu button > svg {
+  width: 14px;
+  height: 14px;
+}
+.quick-capture-error {
+  right: 14px;
+  bottom: 33px;
+  left: 14px;
+}
+
+/* Main composer controls use the same compact scale and no artificial
+   viewport inside the editor. */
+.qn-composer-box {
+  overflow: visible;
+}
+.qn-composer .qn-composer-editor-host {
+  max-height: none;
+  overflow: visible;
+}
+.qn-composer .qn-composer-editor-host .rich-editor-host {
+  min-height: 0;
+  height: auto;
+  overflow: visible;
+}
+.qn-composer-toolbar {
+  min-height: 37px;
+  gap: 8px;
+  padding: 3px 8px 4px;
+  border-top: 0;
+}
+.qn-composer-tool {
+  width: 17px;
+  height: 22px;
+  flex-basis: 17px;
+}
+.qn-composer-tool > svg {
+  width: 15px;
+  height: 15px;
+}
+.qn-composer-divider {
+  height: 16px;
+}
+.qn-composer-send {
+  width: 34px;
+  height: 24px;
+  flex-basis: 34px;
+  border-radius: 7px;
+}
+.qn-composer-send > svg {
+  width: 12px;
+  height: 12px;
+  transform: translate(0.5px, -0.5px);
+}
+.qn-composer-format-menu {
+  right: 112px;
+  bottom: 39px;
+}
+
+/* AI is a peer of the search field, styled like the return-to-today icon. */
+.qn-toolbar .qn-search-ai-button {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--accent-strong);
+  cursor: pointer;
+  line-height: 0;
+  padding: 0;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+.qn-ai-glyph {
+  display: inline-block;
+  color: currentColor;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+.qn-toolbar .qn-search-ai-button:hover,
+.qn-toolbar .qn-search-ai-button:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  outline: none;
+}
+.qn-toolbar .qn-search-ai-button svg {
+  width: 14px;
+  height: 14px;
+}
+.qn-toolbar .qn-search {
+  flex: 0 1 146px;
+  width: 146px;
+  min-width: 116px;
+}
+.qn-toolbar .qn-range-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.qn-toolbar .qn-range-label {
+  min-width: 92px;
+  max-width: 118px;
+}
+
+/* Today and AI are equal-sized utility buttons with distinct, outline-first glyphs. */
+.qn-toolbar .qn-today-button {
+  width: 27px;
+  height: 27px;
+  min-height: 27px;
+  flex: 0 0 27px;
+  justify-content: center;
+  gap: 0;
+  margin-right: 1px;
+  border-radius: 6px;
+  padding: 0;
+  font-size: 0;
+}
+.qn-toolbar .qn-today-button span {
+  display: none;
+}
+.qn-toolbar .qn-search-ai-button {
+  margin-left: 1px;
+}
+
+/* Sidebar rows stay paper-white; the edit action floats over the row only when needed. */
+.qn-sidebar-list {
+  background: var(--surface-panel);
+}
+.qn-sidebar-item {
+  position: relative;
+  --qn-sidebar-bg: var(--surface-panel);
+  background: transparent;
+}
+.qn-sidebar-item:hover,
+.qn-sidebar-item:focus-within {
+  --qn-sidebar-bg: color-mix(in srgb, var(--accent-soft) 46%, var(--surface-panel));
+  background: var(--qn-sidebar-bg);
+}
+.qn-sidebar-item.active {
+  --qn-sidebar-bg: color-mix(in srgb, var(--accent-soft) 68%, var(--surface-panel));
+  background: var(--qn-sidebar-bg);
+}
+.qn-sidebar-select {
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-align: left;
+  appearance: none;
+}
+.qn-sidebar-meta {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.qn-sidebar-date {
+  margin-left: auto;
+  text-align: right;
+}
+.qn-title-edit {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  z-index: 1;
+  flex: 0 0 auto;
+  margin: 0;
+  transform: translateY(-50%);
+}
+.qn-sidebar-item:hover .qn-sidebar-item-main,
+.qn-sidebar-item:focus-within .qn-sidebar-item-main {
+  padding-right: 35px;
+}
+
+@media (hover: none) {
+  .qn-sidebar-item-main {
+    padding-right: 35px;
+  }
+}
+
+/* Images remain inline content so text and other images can share their line. */
+.rich-editor-host .ProseMirror [data-resize-container][data-node='image'] {
+  display: inline-flex;
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+  line-height: 0;
+  vertical-align: middle;
+}
+.rich-editor-host .ProseMirror [data-resize-wrapper] {
+  position: relative;
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: visible;
+  line-height: 0;
+}
+.rich-editor-host .ProseMirror [data-resize-wrapper] > img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto !important;
+  margin: 0;
+  object-fit: contain;
+  cursor: grab;
+  user-select: none;
+}
+.rich-editor-host .ProseMirror [data-resize-container][data-node='image'] [data-resize-handle='bottom-right'] {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  --image-resize-handle-color: color-mix(in srgb, var(--ink) 46%, transparent);
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+  cursor: nwse-resize;
+  opacity: 0;
+  touch-action: none;
+  transition: opacity 120ms ease;
+}
+.rich-editor-host .ProseMirror [data-resize-container][data-node='image'] [data-resize-handle='bottom-right']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border-right: 2px solid var(--image-resize-handle-color);
+  border-bottom: 2px solid var(--image-resize-handle-color);
+  border-bottom-right-radius: 4px;
+  background: transparent;
+}
+.rich-editor-host .ProseMirror [data-resize-container][data-node='image']:hover [data-resize-handle='bottom-right'],
+.rich-editor-host .ProseMirror [data-resize-container][data-node='image'].ProseMirror-selectednode [data-resize-handle='bottom-right'],
+.rich-editor-host .ProseMirror [data-resize-container][data-node='image'][data-resize-state='true'] [data-resize-handle='bottom-right'] {
+  opacity: 0.72;
+}
+.rich-editor-host .ProseMirror [data-resize-container][data-node='image'][data-resize-state='true'] > [data-resize-wrapper] > img {
+  cursor: grabbing;
+}
+.rich-editor-host .ProseMirror [data-resize-container][data-node='image'] [data-resize-handle='bottom-right']:hover {
+  --image-resize-handle-color: color-mix(in srgb, var(--ink) 70%, transparent);
+}
+
+.rich-editor-host .ProseMirror [data-resize-container][data-node='image'][data-image-dragging='true'] {
+  opacity: 0.58;
+}
+
+.rich-editor-host .ProseMirror [data-resize-container][data-node='image'][data-image-dragging='true'] [data-resize-handle='bottom-right'] {
+  opacity: 0;
+}
+
+.image-drop-caret {
+  position: fixed;
+  z-index: 80;
+  width: 2px;
+  min-height: 18px;
+  border-radius: 999px;
+  background: var(--accent-strong);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-strong) 12%, transparent);
+  pointer-events: none;
+  animation: image-drop-caret-pulse 760ms ease-in-out infinite;
+}
+
+@keyframes image-drop-caret-pulse {
+  0%,
+  100% {
+    opacity: 0.42;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rich-editor-host .ProseMirror [data-resize-handle='bottom-right'] {
+    transition: none;
+  }
+  .image-drop-caret {
+    animation: none;
+  }
+}
+
+/* Quick-notes utility buttons use equal frames with a deliberate breathing
+   space between the range controls and the AI action. */
+.qn-toolbar .qn-today-button {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  flex-basis: 24px;
+  margin-right: 0;
+}
+
+.qn-toolbar .qn-today-button .qn-today-glyph {
+  position: relative;
+  display: block;
+  width: 13px;
+  height: 13px;
+  line-height: 0;
+}
+
+.qn-toolbar .qn-today-button .qn-today-calendar {
+  display: block;
+  width: 10.5px;
+  height: 10.5px;
+}
+
+.qn-toolbar .qn-today-button .qn-today-locator {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 5.5px;
+  height: 5.5px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--accent-strong);
+}
+
+.qn-toolbar .qn-today-button .qn-today-label {
+  display: none;
+}
+
+.qn-toolbar .qn-search-ai-button {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  margin-left: 0;
+}
+
+.qn-toolbar .qn-range-control {
+  flex: 0 0 auto;
+}
+
+.qn-toolbar .qn-range-control > .icon-button {
+  width: 20px;
+  height: 24px;
+  flex: 0 0 20px;
+}
+
+.qn-toolbar .qn-range-label {
+  min-width: 90px;
+}
+
+.qn-toolbar .qn-search-ai-button .qn-ai-spark {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+.qn-toolbar .qn-search-ai-button .qn-ai-glyph {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: inline-block;
+  box-sizing: border-box;
+  border-radius: 2px;
+  background: var(--surface-2);
+  color: currentColor;
+  font-size: 5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  padding: 0 1px;
+}
+
+/* Keep every sidebar day as a light, bounded module while preserving the
+   white paper-like list background. */
+.qn-sidebar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qn-sidebar-item {
+  border-color: color-mix(in srgb, var(--line) 76%, transparent);
+  background: var(--surface-panel);
+}
+
+.qn-sidebar-item:hover,
+.qn-sidebar-item:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--line));
+  background: color-mix(in srgb, var(--accent-soft) 46%, var(--surface-panel));
+}
+
+.qn-sidebar-item.active {
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--line));
+  background: color-mix(in srgb, var(--accent-soft) 68%, var(--surface-panel));
+}
+
+/* Final quick-notes sizing and alignment pass. Keep the range label variable
+   while the two utility actions remain fixed-size peers on the right. */
+.qn-toolbar {
+  gap: 6px;
+}
+
+.qn-toolbar .qn-range-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.qn-toolbar .qn-range-label {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: none;
+  overflow: hidden;
+  text-align: center;
+}
+
+.qn-toolbar .qn-range-label-day {
+  width: 56px;
+}
+
+.qn-toolbar .qn-range-label-week {
+  width: 92px;
+}
+
+.qn-toolbar .qn-range-label-month {
+  width: 100px;
+}
+
+.qn-toolbar > .qn-today-button,
+.qn-toolbar > .qn-search-ai-button {
+  width: 27px;
+  height: 27px;
+  min-height: 27px;
+  flex: 0 0 27px;
+  margin: 0;
+  padding: 0;
+}
+
+.qn-toolbar > .qn-today-button {
+  justify-content: center;
+  gap: 0;
+  border-radius: 6px;
+  font-size: 0;
+}
+
+.qn-toolbar .qn-today-button span {
+  display: none;
+}
+
+.qn-toolbar .qn-today-glyph {
+  position: relative;
+  display: block;
+  width: 14px;
+  height: 14px;
+  line-height: 0;
+}
+
+.qn-toolbar .qn-today-calendar {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: block;
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, -50%);
+}
+
+.qn-toolbar .qn-today-locator {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 5px;
+  height: 5px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--accent-strong);
+}
+
+.qn-toolbar .qn-search-ai-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--accent-strong);
+}
+
+.qn-toolbar .qn-search-ai-button .qn-ai-spark {
+  display: block;
+  width: 10px;
+  height: 10px;
+}
+
+.qn-toolbar .qn-search-ai-button .qn-ai-glyph {
+  top: 4px;
+  right: 4px;
+  font-size: 5px;
+  padding: 0 0.5px;
+}
+
+.qn-toolbar .qn-search {
+  flex: 0 0 126px;
+  width: 126px;
+  min-width: 126px;
+}
+
+/* The pencil occupies only the title row when it is visible; the metadata
+   row keeps its full width so the date remains right-aligned. */
+.qn-sidebar-item {
+  min-height: 48px;
+}
+
+.qn-sidebar-item-main {
+  padding: 7px 7px 3px 9px;
+}
+
+.qn-sidebar-select {
+  gap: 5px;
+}
+
+.qn-title-edit {
+  top: 5px;
+  right: 5px;
+  width: 22px;
+  height: 22px;
+  transform: none;
+}
+
+.qn-sidebar-item:hover .qn-sidebar-item-main,
+.qn-sidebar-item:focus-within .qn-sidebar-item-main {
+  padding-right: 7px;
+}
+
+.qn-sidebar-item:hover .qn-sidebar-title:not(.overflowing),
+.qn-sidebar-item:focus-within .qn-sidebar-title:not(.overflowing) {
+  padding-right: 24px;
+}
+
+.qn-sidebar-item:hover .qn-sidebar-title.overflowing,
+.qn-sidebar-item:focus-within .qn-sidebar-title.overflowing {
+  padding-right: calc(24px + 1.25em);
+}
+
+@media (hover: none) {
+  .qn-sidebar-item-main {
+    padding-right: 7px;
+  }
+
+  .qn-sidebar-item .qn-title-edit {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .qn-sidebar-item .qn-sidebar-title:not(.overflowing) {
+    padding-right: 24px;
+  }
+
+  .qn-sidebar-item .qn-sidebar-title.overflowing {
+    padding-right: calc(24px + 1.25em);
+  }
+}
+
+/* Keep the capture edge quiet: one short ambient shadow is enough once the
+   transparent gutter gives it room to fade naturally. */
+.quick-capture {
+  border-color: color-mix(in srgb, var(--line-strong) 26%, transparent);
+  box-shadow: 0 2px 8px rgba(26, 45, 70, 0.08);
+  filter: none;
+}
+
+.quick-capture-send {
+  width: 29px;
+  height: 21px;
+  flex-basis: 29px;
+  border-radius: 6px;
+}
+
+.quick-capture-send > svg {
+  width: 9px;
+  height: 9px;
+  transform: translate(-0.5px, 0.5px);
+}
+
+.qn-composer-send {
+  width: 28px;
+  height: 20px;
+  min-height: 20px;
+  flex-basis: 28px;
+  border-radius: 6px;
+}
+
+.qn-composer-send > svg {
+  width: 9px;
+  height: 9px;
+  transform: translate(-0.5px, 0.5px);
+}
+
+/* The settings extension shares the main window frame and occupies a real
+   second column when the main window is widened by the native shell. */
+.titlebar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  justify-content: initial;
+}
+
+.titlebar .identity {
+  grid-column: 1;
+  min-width: 0;
+  width: 100%;
+  flex: 0 1 auto;
+}
+
+.titlebar .view-switch {
+  position: static;
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+  margin: 0;
+  transform: none;
+}
+
+.titlebar .window-actions {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  min-width: 0;
+  flex: 0 0 auto;
+}
+
+.titlebar .settings-toggle.active {
+  border-color: var(--line);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.app-content {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app-content.settings-open {
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+
+.primary-surface {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.primary-surface > .titlebar {
+  flex: 0 0 auto;
+}
+
+.settings-page .settings-page-head {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  min-height: 54px;
+  padding: 9px 12px;
+}
+
+.settings-page-title {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  color: var(--ink);
+}
+
+.settings-page .settings-tabs {
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+}
+
+.settings-page .settings-tabs button {
+  min-height: 30px;
+  border-radius: 7px;
+  font-size: 13px;
+  padding: 0 11px;
+}
+
+.settings-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.settings-page .settings-page-actions .icon-button {
+  width: 28px;
+  height: 28px;
+}
+
+.settings-page.settings-extension {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  display: flex;
+  width: 320px;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface-panel);
+  box-shadow: none;
+  color: var(--ink);
+}
+
+.settings-page.settings-extension .settings-page-head {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: 30px minmax(0, 1fr) 30px;
+  gap: 6px;
+  min-height: 54px;
+  padding: 9px 10px;
+}
+
+.settings-page.settings-extension .settings-tabs {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.settings-page.settings-extension .settings-tabs button {
+  min-height: 30px;
+  border-radius: 7px;
+  font-size: 13px;
+  padding: 0 10px;
+}
+
+.settings-page.settings-extension .settings-page-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.settings-page.settings-extension .settings-page-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 14px 16px 26px;
+  scrollbar-color: transparent transparent;
+  scrollbar-width: thin;
+}
+
+.settings-page.settings-extension .settings-content {
+  max-width: none;
+}
+
+.settings-page.settings-extension .settings-section {
+  gap: 6px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+}
+
+.settings-page.settings-extension .settings-section-heading h3 {
+  font-size: 13px;
+}
+
+.settings-page.settings-extension .setting-command {
+  min-height: 32px;
+  font-size: 11px;
+}
+
+.settings-page.settings-extension .setting-row {
+  grid-template-columns: minmax(0, 1fr) minmax(112px, 48%);
+  gap: 9px;
+  min-height: 30px;
+  font-size: 11px;
+}
+
+.settings-page.settings-extension .setting-row input:not([type='checkbox']),
+.settings-page.settings-extension .setting-row select {
+  height: 30px;
+  font-size: 11px;
+}
+
+.settings-page.settings-extension .setting-label,
+.settings-page.settings-extension .setting-note {
+  font-size: 11px;
+}
+
+.settings-page.settings-extension .setting-choice {
+  gap: 6px;
+}
+
+.settings-page.settings-extension .segmented-row {
+  gap: 5px;
+}
+
+.settings-page.settings-extension .segmented-row button {
+  min-height: 30px;
+  border-radius: 7px;
+  font-size: 11px;
+}
+
+.settings-page.settings-extension .setting-slider {
+  height: 14px;
+}
+
+.settings-page.settings-extension .mini-color-presets {
+  grid-template-columns: repeat(7, 26px);
+  gap: 5px;
+}
+
+.settings-page.settings-extension .mini-color-preset,
+.settings-page.settings-extension .mini-color-custom {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+
+.settings-page.settings-extension .prompt-editor {
+  min-height: 124px;
+  padding: 8px 9px;
+}
+
+.settings-page.settings-extension .setting-actions-row {
+  gap: 6px;
+}
+
+.settings-page.settings-extension .setting-command-inline {
+  min-height: 32px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.settings-page.settings-extension .usage-refresh {
+  min-height: 26px;
+  min-width: 56px;
+  font-size: 11px;
+}
+
+.settings-page.settings-extension.scroll-visible .settings-page-body,
+.settings-page.settings-extension .settings-page-body:hover {
+  scrollbar-color: rgba(116, 139, 164, 0.2) transparent;
+}
+
+.settings-page.settings-extension .settings-page-body::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
+.settings-page.settings-extension.scroll-visible .settings-page-body::-webkit-scrollbar-thumb,
+.settings-page.settings-extension .settings-page-body:hover::-webkit-scrollbar-thumb {
+  background: rgba(116, 139, 164, 0.16);
+  background-clip: padding-box;
+}
+
+@media (max-width: 760px) {
+  .titlebar .view-switch {
+    position: static;
+    flex: 0 0 auto;
+    margin: 0;
+    transform: none;
+  }
+
+  .settings-page.settings-extension .settings-page-body {
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+}
+
+/* Keep AI actions pinned to the far edge, and leave the middle of the
+   generation row available for a quiet reasoning preview. */
+.qn-ai-doc-head,
+.qn-group {
+  display: flex;
+  align-items: center;
+}
+
+.qn-ai-doc-head .qn-ai-actions,
+.qn-group .qn-group-actions {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.qn-stream-head {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content 25px;
+  gap: 8px;
+  width: 100%;
+}
+
+.qn-stream-label {
+  flex: 0 0 auto;
+}
+
+.qn-loading-dots {
+  margin-left: 5px;
+}
+
+.qn-thinking-preview {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.35;
+  opacity: 0.62;
+  white-space: nowrap;
+}
+
+.qn-stream-metrics {
+  grid-column: 3;
+  flex: 0 0 auto;
+  min-width: 128px;
+  margin-left: 0;
+  justify-content: flex-end;
+}
+
+.qn-stream-head .qn-ai-actions {
+  grid-column: 4;
+}
+
+.qn-token-arrow {
+  color: var(--accent-strong);
+  font-weight: 760;
+}
+
+.qn-toolbar .qn-search-ai-button .qn-ai-glyph,
+.qn-ai-icon .qn-ai-glyph,
+.qn-version-toggle .qn-ai-glyph {
+  top: 5px;
+  right: 5px;
+}
+
+/* Quick notes use one scroll surface for the composer, AI output, and cards. */
+.document-surface,
+.qn-scroll-content,
+.quick-capture-editor {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(116, 139, 164, 0.2) transparent;
+}
+
+.qn-scroll-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: block;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.document-surface::-webkit-scrollbar-thumb,
+.qn-scroll-content::-webkit-scrollbar-thumb,
+.quick-capture-editor::-webkit-scrollbar-thumb {
+  background: rgba(116, 139, 164, 0.16);
+  background-clip: padding-box;
+}
+
+.qn-composer .qn-composer-editor-host {
+  max-height: none;
+  overflow: visible;
+}
+
+.qn-grid,
+.qn-card-body,
+.qn-search-results,
+.qn-stream-body,
+.qn-ai-doc-body {
+  max-height: none;
+  overflow: visible;
+}
+
+.qn-grid,
+.qn-composer,
+.qn-search-results,
+.qn-ai-panel,
+.qn-ai-doc {
+  flex: 0 0 auto;
+}
+
+.qn-ai-doc {
+  max-height: none;
+}
+
+.qn-ai-doc-body {
+  flex: 0 0 auto;
+}
+
+.qn-scroll-content .qn-stream {
+  max-height: none;
+  overflow: visible;
 }

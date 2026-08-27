@@ -23,6 +23,34 @@ const ACCIDENTAL_BULLET_LIST_MARKER = /^(\s*)([-*+])(\s+)/;
 const TOPPLAN_INDENT_COMMENT = /^\s*<!--\s*topplan-indent:(\d+)\s*-->\s*$/i;
 const TASK_LINE = /^(\s*[-*+]\s+\[)([ xX])(\](?:\s+|$))/;
 
+export type MarkdownImageDestination = {
+  path: string;
+  width: number | null;
+};
+
+const IMAGE_WIDTH_SUFFIX = /\|([1-9]\d*)$/;
+
+/** Parse the optional `|width` suffix used by rich image editing. */
+export function parseMarkdownImageDestination(destination: string): MarkdownImageDestination {
+  const trimmed = destination.trim();
+  const match = trimmed.match(IMAGE_WIDTH_SUFFIX);
+  if (!match || match.index === undefined) {
+    return { path: trimmed, width: null };
+  }
+
+  const path = trimmed.slice(0, match.index).trim();
+  const width = Number(match[1]);
+  if (!path || !Number.isSafeInteger(width) || width <= 0) {
+    return { path: trimmed, width: null };
+  }
+  return { path, width };
+}
+
+export function serializeMarkdownImageDestination(path: string, width: number | null | undefined): string {
+  const trimmed = path.trim();
+  return Number.isSafeInteger(width) && Number(width) > 0 ? `${trimmed}|${Math.round(Number(width))}` : trimmed;
+}
+
 type HierarchicalTaskLine = {
   sourceLineIndex: number;
   indent: number;

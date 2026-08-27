@@ -18,7 +18,6 @@
     Pencil,
     Pin,
     PinOff,
-    Pipette,
     RefreshCw,
     Settings,
     SquareChevronDown,
@@ -28,7 +27,10 @@
   } from '@lucide/svelte';
   import CodeMirrorEditor from './lib/CodeMirrorEditor.svelte';
   import MiniNoteView from './lib/MiniNoteView.svelte';
+  import QuickNotesView from './lib/QuickNotesView.svelte';
+  import QuickCaptureView from './lib/QuickCaptureView.svelte';
   import RichMarkdownEditor from './lib/RichMarkdownEditor.svelte';
+  import SettingsPage from './lib/SettingsPage.svelte';
   import { AUTOSAVE_DELAY_MS, DEFAULT_FILE_NAME, DEFAULT_MARKDOWN, DEFAULT_SETTINGS } from './lib/defaults';
   import {
     createDailyMarkdown as buildDailyMarkdown,
@@ -56,9 +58,11 @@
     onMiniNoteClickThroughChanged,
     onMiniNoteSettingsChanged,
     onOpenFileInMain,
+    onSettingsChanged,
     openFileInMain,
     openMiniNotePair,
     openMiniNoteWindow,
+    openQuickCaptureWindow,
     readMarkdownFile,
     readLocalImageDataUrl,
     reconcilePictureAssets,
@@ -68,6 +72,8 @@
     scanImageReferences,
     selectWorkspaceDir,
     setAlwaysOnTop,
+    setMainSettingsOpen,
+    unregisterGlobalHotkey,
     setMainSplitOpen,
     setMiniNoteClickThrough,
     setWindowShadow,
@@ -78,21 +84,43 @@
     toggleMaximizeWindow,
     writeMarkdownFile,
   } from './lib/tauriClient';
+  import { colorToRgb, normalizeColor } from './lib/colorUtils';
   import { TEXT } from './lib/i18n';
+  import {
+    appendEntry as qnAppendEntry,
+    extractAiKeywords as qnExtractAiKeywords,
+    extractAiTitle as qnExtractAiTitle,
+    extractQuickNoteTitle as qnExtractQuickNoteTitle,
+    joinEntries as qnJoinEntries,
+    polishFileName as qnPolishFileName,
+    quickNoteDateRange as qnQuickNoteDateRange,
+    rangeKey as qnRangeKey,
+    removeEntryAt as qnRemoveEntryAt,
+    replaceEntryAt as qnReplaceEntryAt,
+    quickNotePreviewTitle as qnQuickNotePreviewTitle,
+    setQuickNoteTitle as qnSetQuickNoteTitle,
+    splitEntries as qnSplitEntries,
+    summaryFileName as qnSummaryFileName,
+  } from './lib/quickNotes';
   import type { AppSettings, ImageReference, LanguageMode, PlanFile, ThemeMode } from './types';
 
   type TransitionMode = 'main' | 'to-mini' | 'mini' | 'to-main';
   type PaneSide = 'left' | 'right';
-  type RgbChannel = 'r' | 'g' | 'b';
-  type RgbValue = Record<RgbChannel, number>;
-  type HsvValue = {
-    h: number;
-    s: number;
-    v: number;
+  type QuickNotesTestMock = {
+    files: Map<string, string>;
+    aiFiles: Map<string, string>;
+    aiChunks: string[] | null;
+    aiThinkingChunks?: string[];
+    aiDoneContent?: string;
+    aiStreamDelayMs?: number;
+    refreshDelayMs?: number;
+    polishReadDelayMs?: number;
+    aiRequests?: unknown[];
+    writeFile: (path: string, content: string) => void;
+    deleteFile: (path: string) => void;
+    exists: (path: string) => boolean;
   };
-  type EyeDropperConstructor = new () => {
-    open: () => Promise<{ sRGBHex: string }>;
-  };
+
   type TopPlanTestApi = {
     setDocument: (markdown: string) => Promise<void>;
     setSplitDocuments: (leftMarkdown: string, rightMarkdown: string) => Promise<void>;
@@ -102,6 +130,31 @@
     isOfficialChineseWorkday: (date: string) => boolean;
     getMiniNotePaths: () => string[];
     getRichDebugSnapshot: () => unknown;
+    quickNotesMock?: QuickNotesTestMock;
+    setQuickNotesDocument: (date: string, markdown: string, workspaceRoot?: string) => Promise<void>;
+    setQuickCaptureDocument: (date: string, markdown: string) => Promise<void>;
+    getQuickCaptureState: () => unknown;
+    setQuickNotesAiFile: (relativePath: string, content: string) => void;
+    setAiStreamMock: (chunks: string[], delayMs?: number, thinkingChunks?: string[], doneContent?: string) => void;
+    setQuickNotesRefreshDelay: (delayMs: number) => void;
+    setQuickNotesPolishReadDelay: (delayMs: number) => void;
+    getQuickNotesState: () => unknown;
+    quickNotesHelpers: {
+      splitEntries: (markdown: string) => unknown;
+      appendEntry: (markdown: string, entryText: string, now: string) => string;
+      replaceEntryAt: (markdown: string, index: number, newEntry: string) => string;
+      removeEntryAt: (markdown: string, index: number) => string;
+      joinEntries: (entries: unknown) => string;
+      extractAiTitle: (output: string) => { title: string | null; body: string };
+      extractAiKeywords: (output: string) => { keywords: string[] | null; body: string };
+      extractQuickNoteTitle: (markdown: string) => string | null;
+      quickNotePreviewTitle: (markdown: string) => string | null;
+      setQuickNoteTitle: (markdown: string, title: string) => string;
+      quickNoteDateRange: (range: 'day' | 'week' | 'month', ref: string) => { start: string; end: string };
+      rangeKey: (range: 'day' | 'week' | 'month', ref: string) => string;
+      polishFileName: (title: string, dayKey: string) => string;
+      summaryFileName: (title: string, rangeKeyValue: string) => string;
+    };
   };
 
   type SourceEditorHandle = {
@@ -131,12 +184,6 @@
   const MAIN_ENTER_SETTLE_MS = 24;
   const SPLIT_RESIZE_SETTLE_MS = 60;
   const REDUCED_TRANSITION_MS = 1;
-  const MINI_BACKGROUND_PRESETS = ['#ffffff', '#f7fbff', '#f4fbf2', '#fff8ec', '#fff6fa', '#f6f3ff'];
-  const MINI_COLOR_CHANNELS: Array<{ key: RgbChannel; label: string }> = [
-    { key: 'r', label: 'R' },
-    { key: 'g', label: 'G' },
-    { key: 'b', label: 'B' },
-  ];
 
   let settings: AppSettings = structuredClone(DEFAULT_SETTINGS);
   let files: PlanFile[] = [];
@@ -154,7 +201,10 @@
   let miniEditing = false;
   let transitionMode: TransitionMode = 'main';
   let showSettings = false;
-  let showMiniColorPicker = false;
+  let settingsLayoutBusy = false;
+  let mainView: 'editor' | 'quickNotes' = 'editor';
+  let quickNotesSidebarOpen = false;
+  let quickNotesHeaderTitle = '';
   let desktopPreview = false;
   let errorMessage = '';
   let newFileName = '';
@@ -191,6 +241,7 @@
   const launchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
   const isMiniWindow = launchParams.get('topplanMode') === 'mini';
   const isMiniControlWindow = launchParams.get('topplanMode') === 'mini-control';
+  const isQuickCaptureWindow = launchParams.get('topplanMode') === 'quick-capture';
   const launchedMiniFilePath = decodeMiniFilePath(launchParams.get('file'));
   const launchedMiniParentLabel = decodeMiniFilePath(launchParams.get('parent'));
 
@@ -203,14 +254,6 @@
   $: wordCount = (activePane === 'left' && splitOpen ? leftContent : content).replace(/\s+/g, '').length;
   $: miniSurfaceOpacity = miniClickThrough ? 0.3 : settings.miniNote.opacity;
   $: miniBackgroundRgb = colorToRgb(settings.miniNote.backgroundColor);
-  $: miniBackgroundChannels = colorToRgbValue(settings.miniNote.backgroundColor);
-  $: miniBackgroundHsv = colorToHsv(settings.miniNote.backgroundColor);
-  $: miniBackgroundHueColor = hsvToColor({ h: miniBackgroundHsv.h, s: 1, v: 1 });
-  $: miniColorEyeDropperAvailable = typeof window !== 'undefined' && 'EyeDropper' in window;
-  $: customMiniBackgroundSelected = !MINI_BACKGROUND_PRESETS.includes(settings.miniNote.backgroundColor);
-  $: if (!showSettings) {
-    showMiniColorPicker = false;
-  }
 
   function cloneSettings(next: Partial<AppSettings>): AppSettings {
     return {
@@ -220,6 +263,11 @@
       dailyFile: { ...settings.dailyFile, ...(next.dailyFile ?? {}) },
       splitView: { ...settings.splitView, ...(next.splitView ?? {}) },
       miniNote: { ...settings.miniNote, ...(next.miniNote ?? {}) },
+      quickNotes: {
+        ...settings.quickNotes,
+        ...(next.quickNotes ?? {}),
+        ai: { ...settings.quickNotes.ai, ...(next.quickNotes?.ai ?? {}) },
+      },
     };
   }
 
@@ -259,117 +307,27 @@
     }
   }
 
-  function colorToRgb(color: string): string {
-    const normalized = /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#ffffff';
-    const value = normalized.slice(1);
-    return `${parseInt(value.slice(0, 2), 16)} ${parseInt(value.slice(2, 4), 16)} ${parseInt(value.slice(4, 6), 16)}`;
-  }
+  let registeredQuickNotesHotkey = '';
+  let quickNotesView: QuickNotesView | null = null;
 
-  function normalizeColor(color: string): string {
-    return /^#[0-9a-fA-F]{6}$/.test(color) ? color.toLowerCase() : '#ffffff';
-  }
-
-  function colorToRgbValue(color: string): RgbValue {
-    const normalized = normalizeColor(color);
-    return {
-      r: parseInt(normalized.slice(1, 3), 16),
-      g: parseInt(normalized.slice(3, 5), 16),
-      b: parseInt(normalized.slice(5, 7), 16),
-    };
-  }
-
-  function rgbValueToColor(value: RgbValue): string {
-    return `#${MINI_COLOR_CHANNELS.map((channel) => value[channel.key].toString(16).padStart(2, '0')).join('')}`;
-  }
-
-  function rgbToHsv({ r, g, b }: RgbValue): HsvValue {
-    const red = r / 255;
-    const green = g / 255;
-    const blue = b / 255;
-    const max = Math.max(red, green, blue);
-    const min = Math.min(red, green, blue);
-    const delta = max - min;
-    let hue = 0;
-
-    if (delta !== 0) {
-      if (max === red) {
-        hue = ((green - blue) / delta) % 6;
-      } else if (max === green) {
-        hue = (blue - red) / delta + 2;
-      } else {
-        hue = (red - green) / delta + 4;
-      }
-      hue = Math.round(hue * 60);
-      if (hue < 0) {
-        hue += 360;
+  async function ensureQuickNotesHotkey(hotkey: string): Promise<void> {
+    if (hotkey === registeredQuickNotesHotkey || !isTauriRuntime) {
+      return;
+    }
+    if (registeredQuickNotesHotkey) {
+      try {
+        await unregisterGlobalHotkey(registeredQuickNotesHotkey);
+      } catch {
+        // 快捷键可能已被系统回收
       }
     }
-
-    return {
-      h: hue,
-      s: max === 0 ? 0 : delta / max,
-      v: max,
-    };
-  }
-
-  function hsvToRgb({ h, s, v }: HsvValue): RgbValue {
-    const chroma = v * s;
-    const hueSegment = h / 60;
-    const secondary = chroma * (1 - Math.abs((hueSegment % 2) - 1));
-    const match = v - chroma;
-    let red = 0;
-    let green = 0;
-    let blue = 0;
-
-    if (hueSegment >= 0 && hueSegment < 1) {
-      red = chroma;
-      green = secondary;
-    } else if (hueSegment < 2) {
-      red = secondary;
-      green = chroma;
-    } else if (hueSegment < 3) {
-      green = chroma;
-      blue = secondary;
-    } else if (hueSegment < 4) {
-      green = secondary;
-      blue = chroma;
-    } else if (hueSegment < 5) {
-      red = secondary;
-      blue = chroma;
-    } else {
-      red = chroma;
-      blue = secondary;
-    }
-
-    return {
-      r: Math.round((red + match) * 255),
-      g: Math.round((green + match) * 255),
-      b: Math.round((blue + match) * 255),
-    };
-  }
-
-  function colorToHsv(color: string): HsvValue {
-    return rgbToHsv(colorToRgbValue(color));
-  }
-
-  function hsvToColor(value: HsvValue): string {
-    return rgbValueToColor(hsvToRgb(value));
-  }
-
-  function clampColorChannel(value: string): number {
-    const parsed = Number(value);
-    if (!Number.isFinite(parsed)) {
-      return 0;
-    }
-    return Math.min(255, Math.max(0, Math.round(parsed)));
-  }
-
-  function clampHue(value: string): number {
-    const parsed = Number(value);
-    if (!Number.isFinite(parsed)) {
-      return 0;
-    }
-    return Math.min(359, Math.max(0, Math.round(parsed)));
+    await configureGlobalHotkey(hotkey, (event) => {
+      if (event.state !== 'Pressed') {
+        return;
+      }
+      void openQuickCaptureWindow().catch(setError);
+    });
+    registeredQuickNotesHotkey = hotkey;
   }
 
   async function persistSettings(next = settings): Promise<void> {
@@ -377,6 +335,9 @@
     applyTheme(settings.theme);
     if (isTauriRuntime) {
       await saveSettings(settings);
+      if (!isQuickCaptureWindow) {
+        void ensureQuickNotesHotkey(settings.quickNotes.hotkey);
+      }
     }
   }
 
@@ -404,6 +365,10 @@
     if (!settings.activeFilePath || !dirty) {
       return true;
     }
+    if (!isTauriRuntime) {
+      dirty = false;
+      return true;
+    }
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;
@@ -427,6 +392,10 @@
   async function flushLeftSave(): Promise<boolean> {
     const path = settings.splitView.leftFilePath;
     if (!path || !leftDirty) {
+      return true;
+    }
+    if (!isTauriRuntime) {
+      leftDirty = false;
       return true;
     }
     if (leftSaveTimer) {
@@ -575,6 +544,55 @@
     }
   }
 
+  async function chooseQuickNotesFolder(): Promise<void> {
+    try {
+      const selected = await selectWorkspaceDir();
+      if (selected) {
+        await persistSettings(cloneSettings({ quickNotes: { ...settings.quickNotes, folderPath: selected } }));
+      }
+    } catch (error) {
+      setError(error);
+    }
+  }
+
+  function openSettings(): void {
+    void setSettingsOpen(!showSettings);
+  }
+
+  async function setSettingsOpen(open: boolean): Promise<void> {
+    if (settingsLayoutBusy || showSettings === open) {
+      return;
+    }
+    settingsLayoutBusy = true;
+    const previous = showSettings;
+    try {
+      // Hide before shrinking and reveal only after the native frame has
+      // expanded, so the editor never renders in the wrong width.
+      if (!open) {
+        showSettings = false;
+        await tick();
+      }
+      if (isTauriRuntime && !isMiniWindow && !isMiniControlWindow) {
+        await setMainSettingsOpen(open);
+      }
+      showSettings = open;
+      await tick();
+    } catch (error) {
+      showSettings = previous;
+      setError(error);
+    } finally {
+      settingsLayoutBusy = false;
+    }
+  }
+
+  function toggleSidebarFromHeader(): void {
+    if (mainView === 'quickNotes') {
+      quickNotesView?.toggleSidebar();
+      return;
+    }
+    sidebarOpen = !sidebarOpen;
+  }
+
   async function switchFile(path: string): Promise<void> {
     if (path === settings.activeFilePath) {
       return;
@@ -604,7 +622,7 @@
     if (path === settings.splitView.leftFilePath) {
       await closeSplitPane('right');
       sidebarOpen = false;
-      showSettings = false;
+      await setSettingsOpen(false);
       return;
     }
     if (!(await flushSave())) {
@@ -620,7 +638,7 @@
       await refreshFiles();
       await refreshImages();
       sidebarOpen = false;
-      showSettings = false;
+      await setSettingsOpen(false);
     } catch (error) {
       setError(error);
     }
@@ -837,50 +855,6 @@
     }
   }
 
-  async function setMiniBackgroundChannel(channel: RgbChannel, value: string): Promise<void> {
-    await setMiniBackgroundColor(
-      rgbValueToColor({
-        ...miniBackgroundChannels,
-        [channel]: clampColorChannel(value),
-      }),
-    );
-  }
-
-  async function pickMiniBackgroundFromScreen(): Promise<void> {
-    const EyeDropper = (window as Window & { EyeDropper?: EyeDropperConstructor }).EyeDropper;
-    if (!EyeDropper) {
-      return;
-    }
-    try {
-      const result = await new EyeDropper().open();
-      await setMiniBackgroundColor(result.sRGBHex);
-    } catch {
-      // The user can cancel screen picking.
-    }
-  }
-
-  async function setMiniBackgroundHue(value: string): Promise<void> {
-    await setMiniBackgroundColor(
-      hsvToColor({
-        ...colorToHsv(settings.miniNote.backgroundColor),
-        h: clampHue(value),
-      }),
-    );
-  }
-
-  async function setMiniBackgroundSv(event: PointerEvent): Promise<void> {
-    if (event.type === 'pointermove' && event.buttons !== 1) {
-      return;
-    }
-    const target = event.currentTarget as HTMLElement;
-    target.setPointerCapture?.(event.pointerId);
-    const box = target.getBoundingClientRect();
-    const x = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
-    const y = Math.min(1, Math.max(0, (event.clientY - box.top) / box.height));
-    const hsv = colorToHsv(settings.miniNote.backgroundColor);
-    await setMiniBackgroundColor(hsvToColor({ h: hsv.h, s: x, v: 1 - y }));
-  }
-
   async function toggleDailyFile(): Promise<void> {
     if (!(await flushAllSaves())) {
       return;
@@ -903,6 +877,9 @@
   }
 
   async function enterMiniMode(): Promise<void> {
+    if (showSettings) {
+      await setSettingsOpen(false);
+    }
     if (isTauriRuntime) {
       const paths = currentMiniNotePaths();
       if (paths.length === 0) {
@@ -931,7 +908,6 @@
     }
     sourceMode = false;
     sidebarOpen = false;
-    showSettings = false;
     transitionMode = 'to-mini';
     await tick();
 
@@ -1280,14 +1256,14 @@
     if (!target) {
       return;
     }
-    if (target.closest('.file-sidebar, .settings-popover, .sidebar-toggle, .settings-toggle, .app-menu-toggle')) {
+    if (target.closest('.file-sidebar, .qn-sidebar, .settings-popover, .sidebar-toggle, .qn-sidebar-toggle, .qn-range-label, .qn-today-button, .settings-toggle, .app-menu-toggle, .settings-page')) {
       return;
     }
     if (sidebarOpen) {
       sidebarOpen = false;
     }
     if (showSettings) {
-      showSettings = false;
+      void setSettingsOpen(false);
     }
   }
 
@@ -1398,6 +1374,11 @@
       }
       settings = await getSettings();
       applyTheme(settings.theme);
+      if (isQuickCaptureWindow) {
+        loading = false;
+        await setAlwaysOnTop(settings.quickNotes.captureAlwaysOnTop);
+        return;
+      }
       if (isMiniWindow) {
         if (!launchedMiniFilePath) {
           throw new Error('Mini note file path is missing.');
@@ -1427,6 +1408,7 @@
         lastHotkeyToggleAt = now;
         void toggleAppWindows();
       });
+      await ensureQuickNotesHotkey(settings.quickNotes.hotkey);
       if (settings.workspaceRoot) {
         await openWorkspace(settings.workspaceRoot);
       }
@@ -1441,6 +1423,10 @@
   }
 
   onMount(() => {
+    if (isQuickCaptureWindow) {
+      document.documentElement.classList.add('quick-capture-window');
+    }
+
     if (import.meta.env.DEV) {
       const testWindow = window as Window & { __TOPPLAN_TEST__?: TopPlanTestApi };
       testWindow.__TOPPLAN_TEST__ = {
@@ -1500,15 +1486,153 @@
         getRichDebugSnapshot() {
           return richEditor?.getDebugSnapshot() ?? null;
         },
+        quickNotesMock: undefined,
+        async setQuickNotesDocument(date: string, markdown: string, testWorkspaceRoot = '__topplan_test__') {
+          const mock: QuickNotesTestMock =
+            testWindow.__TOPPLAN_TEST__?.quickNotesMock ??
+            {
+              files: new Map(),
+              aiFiles: new Map(),
+              aiChunks: null,
+              aiRequests: [],
+              writeFile(path: string, content: string) {
+                this.files.set(path, content);
+              },
+              deleteFile(path: string) {
+                this.files.delete(path);
+                this.aiFiles.delete(path);
+              },
+              exists(path: string) {
+                return this.files.has(path) || this.aiFiles.has(path);
+              },
+            };
+          if (!testWindow.__TOPPLAN_TEST__) {
+            throw new Error('Test API not initialized.');
+          }
+          if (!testWindow.__TOPPLAN_TEST__.quickNotesMock) {
+            testWindow.__TOPPLAN_TEST__.quickNotesMock = mock;
+          }
+          mock.files.set(date + '.md', markdown);
+          settings = cloneSettings({ workspaceRoot: testWorkspaceRoot });
+          files = [];
+          images = [];
+          desktopPreview = false;
+          mainView = 'editor';
+          await tick();
+          mainView = 'quickNotes';
+          await tick();
+        },
+        async setQuickCaptureDocument(date: string, markdown: string) {
+          const mock: QuickNotesTestMock =
+            testWindow.__TOPPLAN_TEST__?.quickNotesMock ??
+            {
+              files: new Map(),
+              aiFiles: new Map(),
+              aiChunks: null,
+              aiRequests: [],
+              writeFile(path: string, content: string) {
+                this.files.set(path, content);
+              },
+              deleteFile(path: string) {
+                this.files.delete(path);
+                this.aiFiles.delete(path);
+              },
+              exists(path: string) {
+                return this.files.has(path) || this.aiFiles.has(path);
+              },
+            };
+          if (!testWindow.__TOPPLAN_TEST__) {
+            throw new Error('Test API not initialized.');
+          }
+          testWindow.__TOPPLAN_TEST__.quickNotesMock = mock;
+          mock.files.set(date + '.md', markdown);
+          settings = cloneSettings({ workspaceRoot: '__topplan_test__' });
+          desktopPreview = false;
+          await tick();
+        },
+        getQuickCaptureState() {
+          return {
+            draft: settings.quickNotes.captureDraft,
+            files: Array.from(testWindow.__TOPPLAN_TEST__?.quickNotesMock?.files.entries() ?? []),
+          };
+        },
+        setQuickNotesAiFile(relativePath: string, content: string) {
+          const mock = testWindow.__TOPPLAN_TEST__?.quickNotesMock;
+          if (mock) {
+            mock.aiFiles.set(relativePath, content);
+          }
+        },
+        setAiStreamMock(chunks: string[], delayMs?: number, thinkingChunks: string[] = [], doneContent?: string) {
+          const mock = testWindow.__TOPPLAN_TEST__?.quickNotesMock;
+          if (mock) {
+            mock.aiChunks = chunks;
+            mock.aiStreamDelayMs = delayMs;
+            mock.aiThinkingChunks = thinkingChunks;
+            mock.aiDoneContent = doneContent;
+          }
+        },
+        setQuickNotesRefreshDelay(delayMs: number) {
+          const mock = testWindow.__TOPPLAN_TEST__?.quickNotesMock;
+          if (mock) {
+            mock.refreshDelayMs = delayMs;
+          }
+        },
+        setQuickNotesPolishReadDelay(delayMs: number) {
+          const mock = testWindow.__TOPPLAN_TEST__?.quickNotesMock;
+          if (mock) {
+            mock.polishReadDelayMs = delayMs;
+          }
+        },
+        getQuickNotesState() {
+          return quickNotesView?.getTestState() ?? null;
+        },
+        quickNotesHelpers: {
+          splitEntries: qnSplitEntries,
+          appendEntry: (markdown, entryText, now) => qnAppendEntry(markdown, entryText, new Date(now)),
+          replaceEntryAt: qnReplaceEntryAt,
+          removeEntryAt: qnRemoveEntryAt,
+          joinEntries: qnJoinEntries as (entries: unknown) => string,
+          extractAiTitle: qnExtractAiTitle,
+          extractAiKeywords: qnExtractAiKeywords,
+          extractQuickNoteTitle: qnExtractQuickNoteTitle,
+          quickNotePreviewTitle: qnQuickNotePreviewTitle,
+          setQuickNoteTitle: qnSetQuickNoteTitle,
+          quickNoteDateRange: (range, ref) => {
+            const result = qnQuickNoteDateRange(range, new Date(ref));
+            return { start: result.start.toISOString(), end: result.end.toISOString() };
+          },
+          rangeKey: (range, ref) => qnRangeKey(range, new Date(ref)),
+          polishFileName: qnPolishFileName,
+          summaryFileName: qnSummaryFileName,
+        },
       };
     }
 
     void loadApp();
+    let unlistenSettings: (() => void) | null = null;
+    if (isTauriRuntime && !isMiniWindow && !isMiniControlWindow && !isQuickCaptureWindow) {
+      void (async () => {
+        unlistenSettings = await onSettingsChanged(async () => {
+        try {
+          const next = await getSettings();
+          const rootChanged = next.workspaceRoot !== settings.workspaceRoot;
+          settings = next;
+          applyTheme(next.theme);
+          void ensureQuickNotesHotkey(next.quickNotes.hotkey);
+          if (rootChanged && next.workspaceRoot) {
+            await openWorkspace(next.workspaceRoot);
+          }
+        } catch (error) {
+          setError(error);
+        }
+      });
+      })();
+    }
     let unlistenOpenFile: (() => void) | null = null;
     let unlistenMiniSettings: (() => void) | null = null;
     let unlistenMiniContent: (() => void) | null = null;
     let unlistenMiniClickThrough: (() => void) | null = null;
-    if (isTauriRuntime && !isMiniWindow && !isMiniControlWindow) {
+    if (isTauriRuntime && !isMiniWindow && !isMiniControlWindow && !isQuickCaptureWindow) {
       void onOpenFileInMain(async (path) => {
         await openFileInMainView(path);
       }).then((unlisten) => {
@@ -1532,7 +1656,7 @@
           .catch(setError);
       });
     }
-    if (isTauriRuntime && !isMiniControlWindow) {
+    if (isTauriRuntime && !isMiniControlWindow && !isQuickCaptureWindow) {
       void onMiniNoteContentChanged((payload) => {
         applyRemoteContent(payload.path, payload.content);
       }).then((unlisten) => {
@@ -1552,12 +1676,15 @@
     window.addEventListener('beforeunload', beforeUnload);
     window.addEventListener('paste', pasteListener);
     window.addEventListener('wheel', wheelListener, { capture: true, passive: false });
-    if (isTauriRuntime && !isMiniWindow && !isMiniControlWindow) {
+    if (isTauriRuntime && !isMiniWindow && !isMiniControlWindow && !isQuickCaptureWindow) {
       dailyTimer = setInterval(() => {
         void ensureCurrentDailyDocument();
       }, 60_000);
     }
     return () => {
+      if (isQuickCaptureWindow) {
+        document.documentElement.classList.remove('quick-capture-window');
+      }
       if (import.meta.env.DEV) {
         const testWindow = window as Window & { __TOPPLAN_TEST__?: TopPlanTestApi };
         delete testWindow.__TOPPLAN_TEST__;
@@ -1565,6 +1692,7 @@
       window.removeEventListener('beforeunload', beforeUnload);
       window.removeEventListener('paste', pasteListener);
       window.removeEventListener('wheel', wheelListener, { capture: true });
+      unlistenSettings?.();
       unlistenOpenFile?.();
       unlistenMiniSettings?.();
       unlistenMiniContent?.();
@@ -1588,6 +1716,9 @@
   });
 </script>
 
+{#if isQuickCaptureWindow}
+  <QuickCaptureView {settings} {text} />
+{:else}
 <main
   class:mini-mode={miniMode}
   class:mini-control-mode={isMiniControlWindow}
@@ -1659,9 +1790,17 @@
       <MiniNoteView value={content} editable={miniEditing} onChange={updateContent} />
     </div>
   {:else}
+  <div class:settings-open={showSettings} class="app-content">
+    <div class="primary-surface">
   <header class="titlebar" role="toolbar" aria-label="TopPlan window controls" tabindex="-1" data-tauri-drag-region onpointerdown={handleTitlePointerDown}>
     <div class="identity" data-tauri-drag-region>
-      <button class:active={sidebarOpen} class="mark app-menu-toggle" title={sidebarOpen ? text.hideSidebar : text.showSidebar} onclick={() => (sidebarOpen = !sidebarOpen)}>
+      <button
+        class:active={mainView === 'quickNotes' ? quickNotesSidebarOpen : sidebarOpen}
+        class="mark app-menu-toggle"
+        title={mainView === 'quickNotes' ? (quickNotesSidebarOpen ? text.hideQuickNotesSidebar : text.showQuickNotesSidebar) : (sidebarOpen ? text.hideSidebar : text.showSidebar)}
+        aria-label={mainView === 'quickNotes' ? (quickNotesSidebarOpen ? text.hideQuickNotesSidebar : text.showQuickNotesSidebar) : (sidebarOpen ? text.hideSidebar : text.showSidebar)}
+        onclick={toggleSidebarFromHeader}
+      >
         <img src="/topplan-icon-title.png" alt="" />
       </button>
       <div class="identity-copy" data-tauri-drag-region>
@@ -1675,6 +1814,8 @@
             onblur={commitTitleRename}
             onkeydown={handleTitleRenameKeydown}
           />
+        {:else if mainView === 'quickNotes'}
+          <span class="document-title qn-header-title" title={quickNotesHeaderTitle}>{quickNotesHeaderTitle}</span>
         {:else}
           <button class="document-title" title={text.renameFileHint} ondblclick={startTitleRename}>
             {activeFile?.name ?? text.subtitle}
@@ -1683,14 +1824,36 @@
       </div>
     </div>
 
+    <div class="view-switch" role="tablist" aria-label="TopPlan views">
+      <button
+        role="tab"
+        class:active={mainView === 'editor'}
+        aria-selected={mainView === 'editor'}
+        title={text.editorView}
+        onclick={() => (mainView = 'editor')}
+      >{text.editorView}</button>
+      <span class="view-sep" aria-hidden="true">|</span>
+      <button
+        role="tab"
+        class:active={mainView === 'quickNotes'}
+        aria-selected={mainView === 'quickNotes'}
+        title={text.quickNotesView}
+        onclick={() => (mainView = 'quickNotes')}
+      >{text.quickNotesView}</button>
+    </div>
+
     <div class="window-actions">
       <button class="icon-button" title={text.enterMiniMode} onclick={enterMiniMode}>
         <NotepadText size={14} />
       </button>
-      <button class="icon-button" title={text.refreshImageIndex} onclick={refreshImages}>
-        <RefreshCw size={14} />
-      </button>
-      <button class="icon-button settings-toggle" title={text.settings} onclick={() => (showSettings = !showSettings)}>
+      <button
+        class:active={showSettings}
+        class="icon-button settings-toggle"
+        title={text.settings}
+        aria-label={text.settings}
+        aria-pressed={showSettings}
+        onclick={openSettings}
+      >
         <Settings size={14} />
       </button>
       <button class="icon-button" title={settings.window.alwaysOnTop ? text.disableTopmost : text.enableTopmost} onclick={toggleTopmost}>
@@ -1712,30 +1875,40 @@
     </div>
   </header>
 
-  {#if errorMessage || desktopPreview}
-    <section class="notice">
-      <TriangleAlert size={15} />
-      <span>{errorMessage || text.desktopOnly}</span>
-    </section>
-  {/if}
+      {#if errorMessage || desktopPreview}
+        <section class="notice">
+          <TriangleAlert size={15} />
+          <span>{errorMessage || text.desktopOnly}</span>
+        </section>
+      {/if}
 
-  {#if loading}
-    <section class="empty-state">
-      <RefreshCw size={22} />
-      <h2>{text.loadingWorkspace}</h2>
-    </section>
-  {:else if !settings.workspaceRoot}
-    <section class="empty-state">
-      <FolderOpen size={30} />
-      <h2>{text.selectDataFolder}</h2>
-      <p>{text.selectDataFolderHint}</p>
-      <button class="primary-button" onclick={chooseWorkspace}>
-        <FolderOpen size={16} />
-        {text.selectFolder}
-      </button>
-    </section>
-  {:else}
-    <section class:sidebar-open={sidebarOpen} class:split-open={splitOpen} class="workspace-main">
+      {#if loading}
+        <section class="empty-state">
+          <RefreshCw size={22} />
+          <h2>{text.loadingWorkspace}</h2>
+        </section>
+      {:else if !settings.workspaceRoot}
+        <section class="empty-state">
+          <FolderOpen size={30} />
+          <h2>{text.selectDataFolder}</h2>
+          <p>{text.selectDataFolderHint}</p>
+          <button class="primary-button" onclick={chooseWorkspace}>
+            <FolderOpen size={16} />
+            {text.selectFolder}
+          </button>
+        </section>
+      {:else if mainView === 'quickNotes'}
+        <QuickNotesView
+          bind:this={quickNotesView}
+          bind:sidebarOpen={quickNotesSidebarOpen}
+          bind:headerTitle={quickNotesHeaderTitle}
+          workspaceRoot={settings.workspaceRoot}
+          {settings}
+          {text}
+          onOpenSettings={() => void setSettingsOpen(true)}
+        />
+      {:else}
+        <section class:sidebar-open={sidebarOpen} class:split-open={splitOpen} class="workspace-main">
       {#if sidebarOpen}
         <aside class="file-sidebar">
           <div class="file-create">
@@ -1845,181 +2018,66 @@
           {/if}
         </section>
       </div>
-    </section>
+        </section>
 
-    <footer class="bottom-bar">
-      <div class="bottom-left">
-        <button class:active={sidebarOpen} class="bottom-icon sidebar-toggle" title={sidebarOpen ? text.hideSidebar : text.showSidebar} onclick={() => (sidebarOpen = !sidebarOpen)}>
-          {#if sidebarOpen}
-            <PanelLeftClose size={15} />
-          {:else}
-            <PanelLeftOpen size={15} />
-          {/if}
-        </button>
-        <button class:active={sourceMode} class="bottom-icon" title={sourceMode ? text.readingMode : text.sourceMode} onclick={toggleSourceMode}>
-          <Code2 size={15} />
-        </button>
-        <button class="bottom-icon" title={text.insertTask} onclick={insertTaskCheckbox}>
-          <SquarePlus size={15} />
-        </button>
-        <button class="bottom-icon" title={text.insertCurrentTime} onclick={insertCurrentTime}>
-          <Clock3 size={15} />
-        </button>
-      </div>
+        <footer class="bottom-bar">
+          <div class="bottom-left">
+            <button class:active={sidebarOpen} class="bottom-icon sidebar-toggle" title={sidebarOpen ? text.hideSidebar : text.showSidebar} onclick={() => (sidebarOpen = !sidebarOpen)}>
+              {#if sidebarOpen}
+                <PanelLeftClose size={15} />
+              {:else}
+                <PanelLeftOpen size={15} />
+              {/if}
+            </button>
+            <button class:active={sourceMode} class="bottom-icon" title={sourceMode ? text.readingMode : text.sourceMode} onclick={toggleSourceMode}>
+              <Code2 size={15} />
+            </button>
+            <button class="bottom-icon" title={text.insertTask} onclick={insertTaskCheckbox}>
+              <SquarePlus size={15} />
+            </button>
+            <button class="bottom-icon" title={text.insertCurrentTime} onclick={insertCurrentTime}>
+              <Clock3 size={15} />
+            </button>
+            <button class="bottom-icon" title={text.refreshImageIndex} onclick={refreshImages}>
+              <RefreshCw size={15} />
+            </button>
+          </div>
 
-      <div class="bottom-status">
-        <span class:dirty={dirty || leftDirty}>{saving || leftSaving ? text.saving : dirty || leftDirty ? text.unsaved : text.saved}</span>
-        <span><Image size={13} /> {images.length}</span>
-        {#if missingImages.length > 0}
-          <span class="warn"><TriangleAlert size={13} /> {missingImages.length}</span>
-        {/if}
-        {#if externalImages.length > 0}
-          <span>{externalImages.length} {text.external}</span>
-        {/if}
-        <span>{wordCount} {text.words}</span>
-      </div>
-    </footer>
+          <div class="bottom-status">
+            <span class:dirty={dirty || leftDirty}>{saving || leftSaving ? text.saving : dirty || leftDirty ? text.unsaved : text.saved}</span>
+            <span><Image size={13} /> {images.length}</span>
+            {#if missingImages.length > 0}
+              <span class="warn"><TriangleAlert size={13} /> {missingImages.length}</span>
+            {/if}
+            {#if externalImages.length > 0}
+              <span>{externalImages.length} {text.external}</span>
+            {/if}
+            <span>{wordCount} {text.words}</span>
+          </div>
+        </footer>
+      {/if}
 
-    {#if zoomVisible}
-      <div class="zoom-popover">{Math.round(zoom * 100)}%</div>
-    {/if}
+      {#if zoomVisible}
+        <div class="zoom-popover">{Math.round(zoom * 100)}%</div>
+      {/if}
+    </div>
 
     {#if showSettings}
-      <aside class:mini-color-picker-open={showMiniColorPicker} class="settings-popover">
-        <div class="settings-head">
-          <h2>{text.settings}</h2>
-          <button class="icon-button" title={text.closeSettings} onclick={() => (showSettings = false)}>
-            <X size={14} />
-          </button>
-        </div>
-
-        <button class="setting-command" onclick={chooseWorkspace}>
-          <FolderOpen size={15} />
-          <span>{text.chooseAnotherFolder}</span>
-        </button>
-
-        <label class="setting-row">
-          <span>{text.dailyFile}</span>
-          <input type="checkbox" checked={settings.dailyFile.enabled} onchange={toggleDailyFile} />
-        </label>
-
-        <label class="setting-row">
-          <span>{text.autostart}</span>
-          <input type="checkbox" checked={settings.autoStart} onchange={toggleAutostart} />
-        </label>
-
-        <label class="setting-row">
-          <span>{text.hotkey}</span>
-          <input value={settings.hotkey} readonly />
-        </label>
-
-        <div class="setting-label">{text.language}</div>
-        <div class="segmented-row language-row">
-          <button class:active={settings.language === 'zh'} onclick={() => setLanguage('zh')}>中文</button>
-          <button class:active={settings.language === 'en'} onclick={() => setLanguage('en')}>English</button>
-        </div>
-
-        <div class="setting-label">{text.theme}</div>
-        <div class="segmented-row theme-row">
-          <button class:active={settings.theme === 'system'} onclick={() => setTheme('system')}>{text.system}</button>
-          <button class:active={settings.theme === 'light'} onclick={() => setTheme('light')}>{text.light}</button>
-          <button class:active={settings.theme === 'dark'} onclick={() => setTheme('dark')}>{text.dark}</button>
-        </div>
-
-        <div class="setting-row mini-opacity-row">
-          <span>{text.miniOpacity}</span>
-          <strong>{Math.round(settings.miniNote.opacity * 100)}%</strong>
-        </div>
-        <input
-          class="setting-slider"
-          type="range"
-          min="35"
-          max="100"
-          step="5"
-          value={Math.round(settings.miniNote.opacity * 100)}
-          aria-label={text.miniOpacity}
-          oninput={(event) => setMiniOpacity(event.currentTarget.value)}
-        />
-
-        <div class="setting-row mini-background-heading">
-          <span>{text.miniBackground}</span>
-        </div>
-        <div class="mini-color-presets" aria-label={text.miniBackground}>
-          {#each MINI_BACKGROUND_PRESETS as color}
-            <button
-              class:active={settings.miniNote.backgroundColor === color}
-              class="mini-color-preset"
-              style={`--preset-color: ${color}`}
-              title={color}
-              aria-label={`${text.miniBackground} ${color}`}
-              onclick={() => {
-                showMiniColorPicker = false;
-                void setMiniBackgroundColor(color);
-              }}
-            ></button>
-          {/each}
-          <button
-            class:active={customMiniBackgroundSelected}
-            class="mini-color-custom"
-            title={text.miniCustomColor}
-            aria-label={text.miniCustomColor}
-            aria-expanded={showMiniColorPicker}
-            onclick={() => (showMiniColorPicker = !showMiniColorPicker)}
-          >
-          </button>
-        </div>
-        {#if showMiniColorPicker}
-          <div class="mini-color-popover" role="dialog" aria-label={text.miniCustomColor}>
-            <button
-              class="mini-color-field"
-              style={`--picker-hue-color: ${miniBackgroundHueColor}; --picker-cursor-x: ${miniBackgroundHsv.s * 100}%; --picker-cursor-y: ${(1 - miniBackgroundHsv.v) * 100}%`}
-              aria-label={text.miniCustomColor}
-              onpointerdown={(event) => setMiniBackgroundSv(event)}
-              onpointermove={(event) => setMiniBackgroundSv(event)}
-            >
-              <span class="mini-color-field-cursor"></span>
-            </button>
-            <div class="mini-color-controls">
-              <button
-                class="mini-color-eyedropper"
-                title={text.miniCustomColor}
-                aria-label={text.miniCustomColor}
-                disabled={!miniColorEyeDropperAvailable}
-                onclick={pickMiniBackgroundFromScreen}
-              >
-                <Pipette size={16} />
-              </button>
-              <span class="mini-color-preview" style={`--custom-color: ${settings.miniNote.backgroundColor}`}></span>
-              <input
-                class="mini-color-hue"
-                type="range"
-                min="0"
-                max="359"
-                step="1"
-                value={miniBackgroundHsv.h}
-                aria-label={`${text.miniCustomColor} hue`}
-                oninput={(event) => setMiniBackgroundHue(event.currentTarget.value)}
-              />
-            </div>
-            <div class="mini-color-rgb-row">
-              {#each MINI_COLOR_CHANNELS as channel}
-                <label class="mini-color-channel">
-                  <input
-                    type="number"
-                    min="0"
-                    max="255"
-                    value={miniBackgroundChannels[channel.key]}
-                    aria-label={`${text.miniCustomColor} ${channel.label}`}
-                    oninput={(event) => setMiniBackgroundChannel(channel.key, event.currentTarget.value)}
-                  />
-                  <span>{channel.label}</span>
-                </label>
-              {/each}
-            </div>
-          </div>
-        {/if}
-      </aside>
+      <SettingsPage
+        {settings}
+        {text}
+        onClose={() => void setSettingsOpen(false)}
+        onUpdate={(next) => void persistSettings(cloneSettings(next))}
+        {chooseWorkspace}
+        {toggleDailyFile}
+        {toggleAutostart}
+        setMiniOpacity={(value) => void setMiniOpacity(value)}
+        setMiniBackgroundColor={(color) => void setMiniBackgroundColor(color)}
+        chooseQuickNotesFolder={chooseQuickNotesFolder}
+        {revealScrollbars}
+      />
     {/if}
-  {/if}
+  </div>
   {/if}
 </main>
+{/if}

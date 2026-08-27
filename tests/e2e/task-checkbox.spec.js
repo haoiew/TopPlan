@@ -1,6 +1,14 @@
 import { expect, test } from '@playwright/test';
 
 const TOPPLAN_TEST_URL = process.env.TOPPLAN_TEST_URL ?? 'http://127.0.0.1:1430/';
+const ONE_PIXEL_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+function localDateKey(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 const markdown = [
   '## 一、今日已做',
@@ -448,8 +456,71 @@ test('titlebar places the maximize control between minimize and hide', async ({ 
     return buttons.map((button) => button.getAttribute('aria-label') ?? button.getAttribute('title'));
   });
 
+  expect(controls[0]).toBe('便签模式');
+  expect(controls[1]).toBe('设置');
+  await expect(page.locator('.bottom-bar .settings-toggle')).toHaveCount(0);
   expect(controls.indexOf('最大化/还原')).toBe(controls.indexOf('最小化') + 1);
   expect(controls.indexOf('隐藏窗口')).toBe(controls.indexOf('最大化/还原') + 1);
+});
+
+test('settings extends the same app surface on the right while keeping both tab bars centered', async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 640 });
+  await loadFixture(page);
+  await page.locator('.window-actions .settings-toggle').click();
+  await expect(page.locator('.settings-page.settings-extension')).toBeVisible();
+
+  const layout = await page.evaluate(() => {
+    const app = document.querySelector('.app-shell')?.getBoundingClientRect();
+    const primary = document.querySelector('.primary-surface')?.getBoundingClientRect();
+    const titlebar = document.querySelector('.titlebar')?.getBoundingClientRect();
+    const panel = document.querySelector('.settings-page')?.getBoundingClientRect();
+    const settingsTitle = document.querySelector('.settings-page-title');
+    const tabs = document.querySelector('.settings-tabs')?.getBoundingClientRect();
+    const viewSwitch = document.querySelector('.view-switch')?.getBoundingClientRect();
+    const body = document.querySelector('.settings-page-body');
+    return {
+      appLeft: app?.left ?? 0,
+      appRight: app?.right ?? 0,
+      primaryRight: primary?.right ?? 0,
+      panelLeft: panel?.left ?? 0,
+      panelRight: panel?.right ?? 0,
+      panelWidth: panel?.width ?? 0,
+      primaryWidth: primary?.width ?? 0,
+      panelTop: panel?.top ?? 0,
+      titlebarTop: titlebar?.top ?? 0,
+      titlebarBottom: titlebar?.bottom ?? 0,
+      settingsTitleVisible: Boolean(settingsTitle && getComputedStyle(settingsTitle).display !== 'none'),
+      settingsHeadingCount: document.querySelectorAll('.settings-page-head h2').length,
+      tabsCenter: tabs ? (tabs.left + tabs.right) / 2 : 0,
+      panelCenter: panel ? (panel.left + panel.right) / 2 : 0,
+      viewSwitchCenter: viewSwitch ? (viewSwitch.left + viewSwitch.right) / 2 : 0,
+      titlebarCenter: titlebar ? (titlebar.left + titlebar.right) / 2 : 0,
+      bodyScrollbarColor: body ? getComputedStyle(body).scrollbarColor : '',
+    };
+  });
+
+  expect(layout.panelLeft).toBeGreaterThan(layout.appLeft + 1);
+  expect(Math.abs(layout.panelRight - layout.appRight)).toBeLessThanOrEqual(1);
+  expect(Math.abs(layout.primaryRight - layout.panelLeft)).toBeLessThanOrEqual(1);
+  expect(layout.panelRight - layout.panelLeft).toBeLessThan(layout.appRight - layout.appLeft);
+  expect(layout.panelWidth).toBeCloseTo(320, 0);
+  expect(layout.primaryWidth).toBeCloseTo(418, 0);
+  expect(layout.panelTop).toBeCloseTo(layout.titlebarTop, 0);
+  expect(layout.panelTop).toBeLessThan(layout.titlebarBottom);
+  expect(layout.settingsTitleVisible).toBe(true);
+  expect(layout.settingsHeadingCount).toBe(0);
+  expect(Math.abs(layout.tabsCenter - layout.panelCenter)).toBeLessThanOrEqual(2);
+  expect(Math.abs(layout.viewSwitchCenter - layout.titlebarCenter)).toBeLessThanOrEqual(1);
+
+  await page.waitForTimeout(3100);
+  const idleScrollbarColor = await page.locator('.settings-page-body').evaluate((element) => getComputedStyle(element).scrollbarColor);
+  expect(idleScrollbarColor).not.toContain('116, 139, 164');
+
+  await page.locator('.settings-page-body').hover();
+  const hoveredScrollbarColor = await page.locator('.settings-page-body').evaluate((element) => getComputedStyle(element).scrollbarColor);
+  expect(hoveredScrollbarColor).toContain('116, 139, 164');
+  await page.locator('.settings-page-close').click();
+  await expect(page.locator('.settings-page')).toHaveCount(0);
 });
 
 test('single pane does not draw an active divider below the titlebar', async ({ page }) => {
@@ -654,11 +725,72 @@ test('split view leaves sidebar and toolbar controls clickable', async ({ page }
   await page.locator('.app-menu-toggle').click();
 
   await page.locator('button[title="设置"]').click();
-  await expect(page.locator('.settings-popover')).toBeVisible();
-  await page.locator('.settings-head button').click();
+  await expect(page.locator('.settings-page')).toBeVisible();
+  await page.locator('.settings-page-close').click();
 
   await page.locator('.file-list-item.split-active .file-split-button').click();
   await expect(page.locator('.document-pane')).toHaveCount(1);
+});
+
+test('settings fields stay aligned inside a padded content column', async ({ page }) => {
+  await loadFixture(page);
+  await page.locator('button[title="设置"]').click();
+  await page.locator('.settings-tabs button').nth(1).click();
+
+  const layout = await page.evaluate(() => {
+    const body = document.querySelector('.settings-page-body');
+    const content = document.querySelector('.settings-content');
+    const controls = [...document.querySelectorAll('.setting-row-control > input')].map((input) => input.getBoundingClientRect());
+    const style = body ? getComputedStyle(body) : null;
+    return {
+      bodyLeft: body?.getBoundingClientRect().left ?? 0,
+      bodyRight: body?.getBoundingClientRect().right ?? 0,
+      contentLeft: content?.getBoundingClientRect().left ?? 0,
+      contentRight: content?.getBoundingClientRect().right ?? 0,
+      paddingBottom: Number.parseFloat(style?.paddingBottom ?? '0'),
+      controlRights: controls.map((rect) => rect.right),
+    };
+  });
+
+  expect(layout.contentLeft - layout.bodyLeft).toBeGreaterThanOrEqual(15);
+  expect(layout.bodyRight - layout.contentRight).toBeGreaterThanOrEqual(15);
+  expect(layout.paddingBottom).toBeGreaterThanOrEqual(24);
+  expect(Math.max(...layout.controlRights) - Math.min(...layout.controlRights)).toBeLessThan(1);
+});
+
+test('quick notes settings keep compact controls and secondary labels out of the editor', async ({ page }) => {
+  await loadFixture(page);
+  await page.locator('button[title="设置"]').click();
+  await page.locator('.settings-tabs button').nth(1).click();
+
+  const layout = await page.evaluate(() => {
+    const refresh = document.querySelector('.usage-refresh');
+    const prompt = document.querySelector('.prompt-editor');
+    const pricingHeading = [...document.querySelectorAll('.settings-section-heading h3')].find((heading) => heading.textContent?.includes('计费参数'));
+    const pricingSection = pricingHeading?.closest('.settings-section');
+    const pricingLabels = pricingSection ? [...pricingSection.querySelectorAll('.setting-row > span:first-child')].map((label) => label.textContent ?? '') : [];
+    const compactRows = [...document.querySelectorAll('.settings-page .setting-row')].map((row) => row.getBoundingClientRect().height);
+    return {
+      refreshText: refresh?.textContent?.trim() ?? '',
+      refreshWhiteSpace: refresh ? getComputedStyle(refresh).whiteSpace : '',
+      refreshHeight: refresh?.getBoundingClientRect().height ?? 0,
+      promptFont: prompt ? getComputedStyle(prompt).fontFamily : '',
+      pageFont: getComputedStyle(document.querySelector('.settings-page') ?? document.body).fontFamily,
+      hasVariableHint: [...document.querySelectorAll('.setting-note')].some((note) => note.textContent?.includes('{content}')),
+      pricingUnit: pricingHeading?.parentElement?.querySelector('.settings-section-unit')?.textContent?.trim() ?? '',
+      pricingLabels,
+      maxRowHeight: Math.max(...compactRows),
+    };
+  });
+
+  expect(layout.refreshText).toBe('刷新');
+  expect(layout.refreshWhiteSpace).toBe('nowrap');
+  expect(layout.refreshHeight).toBeLessThanOrEqual(32);
+  expect(layout.promptFont).toBe(layout.pageFont);
+  expect(layout.hasVariableHint).toBe(false);
+  expect(layout.pricingUnit).toBe('(¥/1M tokens)');
+  expect(layout.pricingLabels).toEqual(['缓存命中输入', '缓存未命中输入', '输出']);
+  expect(layout.maxRowHeight).toBeLessThanOrEqual(34);
 });
 
 test('split mini note mode targets both panes in left-to-right order', async ({ page }) => {
@@ -683,4 +815,200 @@ test('narrow single-pane sidebar still covers the full workspace height', async 
     };
   });
   expect(offsets).toEqual({ top: 0, bottom: 0 });
+});
+
+test('rich editor resizes images from the bottom-right and persists width metadata', async ({ page }) => {
+  const imageMarkdown = `前面的内容\n\n![](data:image/png;base64,${ONE_PIXEL_PNG}|120)\n\n后面的内容`;
+  await loadFixture(page, imageMarkdown);
+
+  const image = page.locator('.rich-editor-host .ProseMirror img:not(.ProseMirror-separator)');
+  const handle = page.locator('.rich-editor-host .ProseMirror [data-resize-handle="bottom-right"]');
+  await expect(image).toHaveCount(1);
+  await expect(handle).toHaveCount(1);
+  await image.hover();
+
+  const handleCorner = await handle.evaluate((element) => {
+    const marker = getComputedStyle(element, '::before');
+    return {
+      content: marker.content,
+      borderRightStyle: marker.borderRightStyle,
+      borderBottomStyle: marker.borderBottomStyle,
+      borderBottomRightRadius: marker.borderBottomRightRadius,
+    };
+  });
+  expect(handleCorner.content).toBe('""');
+  expect(handleCorner.borderRightStyle).toBe('solid');
+  expect(handleCorner.borderBottomStyle).toBe('solid');
+  expect(Number.parseFloat(handleCorner.borderBottomRightRadius)).toBeGreaterThan(0);
+
+  const before = await image.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { width: Number.parseFloat(style.width), height: Number.parseFloat(style.height) };
+  });
+  expect(before.width).toBeGreaterThanOrEqual(120);
+  expect(before.height).toBeGreaterThan(0);
+
+  const handleBox = await handle.boundingBox();
+  if (!handleBox) {
+    throw new Error('Image resize handle is not measurable.');
+  }
+  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handleBox.x + handleBox.width / 2 + 36, handleBox.y + handleBox.height / 2 + 36, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(120);
+
+  const after = await image.evaluate((element) => Number.parseFloat(getComputedStyle(element).width));
+  expect(after).toBeGreaterThan(before.width + 20);
+  const saved = await snapshot(page);
+  const width = saved.content.match(/\|(\d+)\)/)?.[1];
+  expect(Number(width)).toBeGreaterThan(120);
+});
+
+test('rich editor drags an image node to a different content position', async ({ page }) => {
+  const imageMarkdown = `前面的内容\n\n![](data:image/png;base64,${ONE_PIXEL_PNG}|120)\n\n后面的内容`;
+  await loadFixture(page, imageMarkdown);
+
+  const image = page.locator('.rich-editor-host .ProseMirror img:not(.ProseMirror-separator)');
+  const imageBox = await image.boundingBox();
+  const target = page.locator('.rich-editor-host .ProseMirror p').last();
+  const targetBox = await target.boundingBox();
+  if (!imageBox || !targetBox) {
+    throw new Error('Image drag geometry is not measurable.');
+  }
+
+  await page.mouse.move(imageBox.x + imageBox.width / 2, imageBox.y + imageBox.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(260);
+  await page.mouse.move(targetBox.x + Math.max(4, targetBox.width - 4), targetBox.y + targetBox.height + 16, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(180);
+
+  const saved = await snapshot(page);
+  expect(saved.content.indexOf('后面的内容')).toBeLessThan(saved.content.indexOf('![](data:image/png'));
+});
+
+test('rich editor moves an image after a long-press pointer drag', async ({ page }) => {
+  const imageMarkdown = `前面的内容\n\n![](data:image/png;base64,${ONE_PIXEL_PNG}|120)\n\n后面的内容`;
+  await loadFixture(page, imageMarkdown);
+
+  const target = page.locator('.rich-editor-host .ProseMirror p').last();
+  const targetBox = await target.boundingBox();
+  if (!targetBox) {
+    throw new Error('Image drag target is not measurable.');
+  }
+
+  await page.evaluate(() => {
+    const image = document.querySelector('.rich-editor-host .ProseMirror img:not(.ProseMirror-separator)');
+    if (!image) {
+      throw new Error('Image is not rendered.');
+    }
+    image.dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true,
+      button: 0,
+      buttons: 1,
+      pointerId: 7,
+      isPrimary: true,
+    }));
+  });
+  await page.waitForTimeout(260);
+  await page.evaluate((point) => {
+    document.dispatchEvent(new PointerEvent('pointermove', {
+      bubbles: true,
+      button: 0,
+      buttons: 1,
+      clientX: point.x,
+      clientY: point.y,
+      pointerId: 7,
+      isPrimary: true,
+    }));
+  }, { x: targetBox.x + targetBox.width - 4, y: targetBox.y + targetBox.height / 2 });
+  const dropCaret = page.locator('.image-drop-caret');
+  await expect(dropCaret).toBeVisible();
+  const caretBox = await dropCaret.boundingBox();
+  expect(caretBox?.height ?? 0).toBeGreaterThan(0);
+  await page.evaluate((point) => {
+    document.dispatchEvent(new PointerEvent('pointerup', {
+      bubbles: true,
+      button: 0,
+      buttons: 0,
+      clientX: point.x,
+      clientY: point.y,
+      pointerId: 7,
+      isPrimary: true,
+    }));
+  }, { x: targetBox.x + targetBox.width - 4, y: targetBox.y + targetBox.height / 2 });
+  await page.waitForTimeout(180);
+
+  const saved = await snapshot(page);
+  expect(saved.content.indexOf('后面的内容')).toBeLessThan(saved.content.indexOf('![](data:image/png'));
+});
+
+test('rich editor keeps resized images left aligned and inline with neighboring content', async ({ page }) => {
+  const imageMarkdown = [
+    `![](data:image/png;base64,${ONE_PIXEL_PNG}|120)`,
+    '',
+    `左侧文字 ![](data:image/png;base64,${ONE_PIXEL_PNG}|80) 右侧文字`,
+  ].join('\n');
+  await loadFixture(page, imageMarkdown);
+
+  const layout = await page.evaluate(() => {
+    const paragraphs = [...document.querySelectorAll('.rich-editor-host .ProseMirror p')];
+    const images = [...document.querySelectorAll('.rich-editor-host .ProseMirror img:not(.ProseMirror-separator)')];
+    const firstParagraph = paragraphs[0];
+    const secondParagraph = paragraphs[1];
+    const firstImage = images[0];
+    const secondImage = images[1];
+    const firstImageContainer = firstImage?.closest('[data-resize-container]');
+    const summarizeChildren = (element) => [...(element?.childNodes ?? [])].map((node) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        return `text:${node.textContent}`;
+      }
+      return node instanceof HTMLElement ? `${node.tagName}:${node.dataset.node ?? ''}` : node.nodeName;
+    });
+    const firstParagraphBox = firstParagraph?.getBoundingClientRect();
+    const firstImageBox = firstImage?.getBoundingClientRect();
+    const secondImageContainer = secondImage?.closest('[data-resize-container]');
+    return {
+      firstImageLeftOffset: (firstImageBox?.left ?? 0) - (firstParagraphBox?.left ?? 0),
+      firstContainerWidth: firstImageContainer?.getBoundingClientRect().width ?? 0,
+      secondContainerWidth: secondImageContainer?.getBoundingClientRect().width ?? 0,
+      secondParagraphWidth: secondParagraph?.getBoundingClientRect().width ?? 0,
+      secondChildren: summarizeChildren(secondParagraph),
+    };
+  });
+
+  expect(layout.firstImageLeftOffset).toBeLessThanOrEqual(2);
+  expect(layout.firstContainerWidth).toBeLessThan(layout.secondParagraphWidth);
+  expect(layout.secondContainerWidth).toBeLessThan(layout.secondParagraphWidth);
+  expect(layout.secondChildren.filter((child) => child.startsWith('text:')).length).toBeGreaterThanOrEqual(2);
+});
+
+test('resized quick note card images keep their width after auto-save', async ({ page }) => {
+  await page.goto(TOPPLAN_TEST_URL);
+  await page.waitForFunction(() => window.__TOPPLAN_TEST__);
+  const today = localDateKey();
+  await page.evaluate(
+    (args) => window.__TOPPLAN_TEST__.setQuickNotesDocument(args.date, args.markdown),
+    { date: today, markdown: `## 09:30\n![](data:image/png;base64,${ONE_PIXEL_PNG}|90)` },
+  );
+  await page.waitForSelector('.qn-card .ProseMirror img');
+
+  const image = page.locator('.qn-card .ProseMirror img:not(.ProseMirror-separator)');
+  const handle = page.locator('.qn-card .ProseMirror [data-resize-handle="bottom-right"]');
+  await image.hover();
+  const handleBox = await handle.boundingBox();
+  if (!handleBox) {
+    throw new Error('Quick note image resize handle is not measurable.');
+  }
+  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handleBox.x + handleBox.width / 2 + 28, handleBox.y + handleBox.height / 2 + 28, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(850);
+
+  const files = await page.evaluate(() => Object.fromEntries(window.__TOPPLAN_TEST__.quickNotesMock.files));
+  const saved = files[`${today}.md`];
+  const width = saved?.match(/\|(\d+)\)/)?.[1];
+  expect(Number(width)).toBeGreaterThan(90);
 });
