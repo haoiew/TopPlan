@@ -5684,7 +5684,6 @@ html.quick-capture-window .quick-capture {
 
 /* Quick notes use one scroll surface for the composer, AI output, and cards. */
 .document-surface,
-.qn-scroll-content,
 .quick-capture-editor {
   scrollbar-width: thin;
   scrollbar-color: rgba(116, 139, 164, 0.2) transparent;
@@ -5696,12 +5695,20 @@ html.quick-capture-window .quick-capture {
   display: block;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  --qn-scrollbar-opacity: 0;
+  scrollbar-color: rgba(116, 139, 164, calc(0.2 * var(--qn-scrollbar-opacity))) transparent;
 }
 
 .document-surface::-webkit-scrollbar-thumb,
-.qn-scroll-content::-webkit-scrollbar-thumb,
 .quick-capture-editor::-webkit-scrollbar-thumb {
   background: rgba(116, 139, 164, 0.16);
+  background-clip: padding-box;
+}
+
+.qn-scroll-content::-webkit-scrollbar-thumb {
+  background-color: rgba(116, 139, 164, calc(0.16 * var(--qn-scrollbar-opacity)));
   background-clip: padding-box;
 }
 
@@ -5738,4 +5745,17 @@ html.quick-capture-window .quick-capture {
 .qn-scroll-content .qn-stream {
   max-height: none;
   overflow: visible;
+}
+
+/* The scrollbar already occupies the right edge of this viewport. Keep the
+   content blocks inset only on the left so both visible gutters match. */
+.qn-scroll-content > .qn-composer,
+.qn-scroll-content > .qn-grid,
+.qn-scroll-content > .qn-search-results {
+  padding-right: 0;
+}
+
+.qn-scroll-content > .qn-ai-panel,
+.qn-scroll-content > .qn-ai-doc {
+  margin-right: 0;
 }

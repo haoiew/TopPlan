@@ -1,7 +1,7 @@
 {
   "name": "topplan",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "A local-first daily planner and Markdown task manager for today's plan and quick work notes.",
   "keywords": [
     "windows",

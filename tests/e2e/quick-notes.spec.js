@@ -180,14 +180,18 @@ test('long quick notes composer content shares the scroll surface with its cards
   const longText = Array.from({ length: 45 }, (_, index) => `输入框第 ${index + 1} 行，用于确认随手记输入框的滚动。`).join('\n');
   const editor = page.locator('.qn-composer-editor-host .ProseMirror');
   await editor.fill(longText);
-  await page.locator('.qn-scroll-content').evaluate((element) => {
+  const scroll = page.locator('.qn-scroll-content');
+  await scroll.evaluate((element) => {
     element.scrollTop = 0;
   });
+  await page.waitForTimeout(1200);
+  await expect(scroll).not.toHaveClass(/qn-scroll-visible/);
 
   const layout = await page.evaluate(() => {
     const view = document.querySelector('.qn-view');
     const scroll = document.querySelector('.qn-scroll-content');
     const host = document.querySelector('.qn-composer-editor-host');
+    const composerBox = document.querySelector('.qn-composer-box');
     const grid = document.querySelector('.qn-grid');
     const card = document.querySelector('.qn-card');
     const toolbar = document.querySelector('.qn-toolbar');
@@ -195,6 +199,7 @@ test('long quick notes composer content shares the scroll surface with its cards
       !(view instanceof HTMLElement)
       || !(scroll instanceof HTMLElement)
       || !(host instanceof HTMLElement)
+      || !(composerBox instanceof HTMLElement)
       || !(grid instanceof HTMLElement)
       || !(card instanceof HTMLElement)
       || !(toolbar instanceof HTMLElement)
@@ -203,11 +208,13 @@ test('long quick notes composer content shares the scroll surface with its cards
     }
     const scrollStyle = getComputedStyle(scroll);
     const style = getComputedStyle(host);
+    const composerStyle = getComputedStyle(composerBox.parentElement);
     const gridStyle = getComputedStyle(grid);
     const viewRect = view.getBoundingClientRect();
     const scrollRect = scroll.getBoundingClientRect();
     const hostRect = host.getBoundingClientRect();
-    const cardRect = card.getBoundingClientRect();
+    const composerBoxRect = composerBox.getBoundingClientRect();
+    const gridRect = grid.getBoundingClientRect();
     const toolbarRect = toolbar.getBoundingClientRect();
     return {
       overflowY: style.overflowY,
@@ -217,6 +224,7 @@ test('long quick notes composer content shares the scroll surface with its cards
       scrollOverflowY: scrollStyle.overflowY,
       scrollbarWidth: scrollStyle.scrollbarWidth,
       scrollbarColor: scrollStyle.scrollbarColor,
+      scrollbarOpacity: scrollStyle.getPropertyValue('--qn-scrollbar-opacity'),
       thumbColor: getComputedStyle(scroll, '::-webkit-scrollbar-thumb').backgroundColor,
       scrollClientHeight: scroll.clientHeight,
       scrollHeightTotal: scroll.scrollHeight,
@@ -226,15 +234,23 @@ test('long quick notes composer content shares the scroll surface with its cards
       scrollBottomEdge: scrollRect.bottom,
       hostTop: hostRect.top,
       hostBottom: hostRect.bottom,
-      cardTop: cardRect.top,
-      cardBottom: cardRect.bottom,
+      composerPaddingLeft: composerStyle.paddingLeft,
+      composerPaddingRight: composerStyle.paddingRight,
+      gridPaddingLeft: gridStyle.paddingLeft,
+      gridPaddingRight: gridStyle.paddingRight,
+      composerRight: composerBoxRect.right,
+      gridRight: gridRect.right,
+      scrollClientRight: scrollRect.left + scroll.clientWidth,
+      scrollOffsetWidth: scroll.offsetWidth,
+      scrollClientWidth: scroll.clientWidth,
+      cardTop: card.getBoundingClientRect().top,
+      cardBottom: card.getBoundingClientRect().bottom,
       toolbarTop: toolbarRect.top,
       viewTop: viewRect.top,
       viewBottom: viewRect.bottom,
       toolbarBottom: toolbarRect.bottom,
     };
   });
-
   expect(layout).not.toBeNull();
   expect(layout.overflowY).toBe('visible');
   expect(layout.maxHeight).toBe('none');
@@ -242,20 +258,64 @@ test('long quick notes composer content shares the scroll surface with its cards
   expect(layout.scrollHeight).toBe(layout.clientHeight);
   expect(layout.scrollOverflowY).toBe('auto');
   expect(layout.scrollbarWidth).toBe('thin');
-  expect(layout.scrollbarColor).toContain('rgba(116, 139, 164, 0.2)');
-  expect(layout.thumbColor).not.toBe('rgba(0, 0, 0, 0)');
+  expect(layout.scrollbarColor).toContain('rgba(0, 0, 0, 0)');
+  expect(layout.scrollbarOpacity).toBe('0');
+  expect(layout.thumbColor).toMatch(/rgba\(116, 139, 164, 0\)/);
   expect(layout.scrollHeightTotal).toBeGreaterThan(layout.scrollClientHeight);
   expect(layout.gridOverflowY).toBe('visible');
+  expect(layout.composerPaddingLeft).toBe('9px');
+  expect(layout.composerPaddingRight).toBe('0px');
+  expect(layout.gridPaddingLeft).toBe('9px');
+  expect(layout.gridPaddingRight).toBe('0px');
+  expect(Math.abs(layout.composerRight - layout.scrollClientRight)).toBeLessThanOrEqual(1);
+  expect(Math.abs(layout.gridRight - layout.scrollClientRight)).toBeLessThanOrEqual(1);
   expect(layout.toolbarTop).toBeGreaterThanOrEqual(layout.viewTop);
   expect(layout.toolbarBottom).toBeLessThanOrEqual(layout.viewBottom);
   expect(layout.hostTop).toBeGreaterThanOrEqual(layout.scrollTopEdge - 1);
   expect(layout.cardTop).toBeGreaterThan(layout.hostBottom);
 
-  const scroll = page.locator('.qn-scroll-content');
   await scroll.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
   });
   await expect.poll(async () => scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await expect(scroll).toHaveClass(/qn-scroll-visible/);
+  await page.waitForTimeout(40);
+  const fadeInOpacity = await scroll.evaluate((element) => Number(getComputedStyle(element).getPropertyValue('--qn-scrollbar-opacity')));
+  expect(fadeInOpacity).toBeGreaterThan(0);
+  expect(fadeInOpacity).toBeLessThan(1);
+  await expect.poll(async () => scroll.evaluate((element) => Number(getComputedStyle(element).getPropertyValue('--qn-scrollbar-opacity')))).toBe(1);
+
+  await expect.poll(async () => scroll.evaluate((element) => getComputedStyle(element, '::-webkit-scrollbar-thumb').backgroundColor)).toBe('rgba(116, 139, 164, 0.16)');
+
+  const fadeOutSamples = await page.evaluate(() => new Promise((resolve) => {
+    const element = document.querySelector('.qn-scroll-content');
+    if (!(element instanceof HTMLElement)) {
+      resolve([]);
+      return;
+    }
+    let fadeOutStartedAt = null;
+    const samples = [];
+    const observer = new MutationObserver(() => {
+      if (fadeOutStartedAt !== null || element.classList.contains('qn-scroll-visible')) {
+        return;
+      }
+      fadeOutStartedAt = performance.now();
+      requestAnimationFrame(sample);
+    });
+    const sample = (now) => {
+      samples.push(Number(getComputedStyle(element).getPropertyValue('--qn-scrollbar-opacity')));
+      if (fadeOutStartedAt !== null && now - fadeOutStartedAt >= 80) {
+        observer.disconnect();
+        resolve(samples);
+        return;
+      }
+      requestAnimationFrame(sample);
+    };
+    observer.observe(element, { attributes: true, attributeFilter: ['class'] });
+    element.dispatchEvent(new Event('scroll'));
+  }));
+  expect(fadeOutSamples.some((opacity) => opacity > 0 && opacity < 1)).toBe(true);
+  await expect.poll(async () => scroll.evaluate((element) => Number(getComputedStyle(element).getPropertyValue('--qn-scrollbar-opacity')))).toBe(0);
 
   const bottomLayout = await scroll.evaluate((element) => {
     const scrollRect = element.getBoundingClientRect();
@@ -1061,13 +1121,20 @@ test('deleting an entry and deleting a whole day', async ({ page }) => {
 test('week and month views group days', async ({ page }) => {
   await loadPage(page);
   const today = new Date();
-  const monday = new Date(today);
-  monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
-  const day1 = localDateKey(monday);
-  const day2 = localDateKey(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 1));
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  const firstDayOfSameWeek = new Date(monthStart);
+  if (firstDayOfSameWeek.getDay() === 0) {
+    firstDayOfSameWeek.setDate(firstDayOfSameWeek.getDate() + 1);
+  }
+  const day1 = localDateKey(firstDayOfSameWeek);
+  const day2 = localDateKey(new Date(firstDayOfSameWeek.getFullYear(), firstDayOfSameWeek.getMonth(), firstDayOfSameWeek.getDate() + 1));
 
   await setQuickNotes(page, day1, '## 08:00\n周一第一条');
   await setQuickNotes(page, day2, '## 09:00\n周二第一条');
+
+  await page.click('.qn-sidebar-toggle');
+  await page.locator(`.qn-sidebar-item[data-day="${day1}.md"] .qn-sidebar-select`).click();
+  await expect.poll(async () => (await qnState(page)).range).toBe('day');
 
   await page.click('button:has-text("周")');
   await page.waitForTimeout(250);

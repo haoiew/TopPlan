@@ -217,11 +217,16 @@
   };
   let aiProgress: AiProgress | null = null;
   const MAX_COMPLETION_TOKENS = 8192;
+  const QUICK_NOTES_SCROLLBAR_FADE_MS = 180;
   let confirmState: { message: string; onOk: () => void } | null = null;
   let exportConfirm: { targetPath: string; content: string } | null = null;
   let notifyMessage: string | null = null;
   let notifyTimer: ReturnType<typeof setTimeout> | null = null;
   let contentRef: HTMLElement | null = null;
+  let scrollHideTimer: ReturnType<typeof setTimeout> | null = null;
+  let scrollFadeFrame: number | null = null;
+  let quickNotesScrollbarOpacity = 0;
+  let quickNotesScrollbarVisible = false;
   let thinkingPreviewRef: HTMLSpanElement | null = null;
   let composerEditor: RichMarkdownEditor | null = null;
   let editingDayName: string | null = null;
@@ -744,6 +749,47 @@
       label?.classList.add('qn-today-pulse');
       setTimeout(() => label?.classList.remove('qn-today-pulse'), 900);
     }, 50);
+  }
+
+  function handleQuickNotesScroll(): void {
+    quickNotesScrollbarVisible = true;
+    animateQuickNotesScrollbar(1);
+    if (scrollHideTimer !== null) {
+      clearTimeout(scrollHideTimer);
+    }
+    scrollHideTimer = setTimeout(() => {
+      quickNotesScrollbarVisible = false;
+      animateQuickNotesScrollbar(0);
+      scrollHideTimer = null;
+    }, 1000);
+  }
+
+  function animateQuickNotesScrollbar(target: number): void {
+    if (scrollFadeFrame !== null) {
+      window.cancelAnimationFrame(scrollFadeFrame);
+      scrollFadeFrame = null;
+    }
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const from = quickNotesScrollbarOpacity;
+    if (reducedMotion || from === target) {
+      quickNotesScrollbarOpacity = target;
+      contentRef?.style.setProperty('--qn-scrollbar-opacity', String(target));
+      return;
+    }
+
+    const startedAt = performance.now();
+    const step = (now: number): void => {
+      const progress = Math.max(0, Math.min(1, (now - startedAt) / QUICK_NOTES_SCROLLBAR_FADE_MS));
+      const easedProgress = 1 - Math.pow(1 - progress, 3);
+      quickNotesScrollbarOpacity = Math.max(0, Math.min(1, from + (target - from) * easedProgress));
+      contentRef?.style.setProperty('--qn-scrollbar-opacity', String(quickNotesScrollbarOpacity));
+      if (progress < 1) {
+        scrollFadeFrame = window.requestAnimationFrame(step);
+      } else {
+        scrollFadeFrame = null;
+      }
+    };
+    scrollFadeFrame = window.requestAnimationFrame(step);
   }
 
   function handleWindowKeydown(event: KeyboardEvent): void {
@@ -1696,6 +1742,14 @@
       window.cancelAnimationFrame(sidebarTitleMeasureFrame);
       sidebarTitleMeasureFrame = null;
     }
+    if (scrollHideTimer !== null) {
+      clearTimeout(scrollHideTimer);
+      scrollHideTimer = null;
+    }
+    if (scrollFadeFrame !== null) {
+      window.cancelAnimationFrame(scrollFadeFrame);
+      scrollFadeFrame = null;
+    }
     for (const timer of cardSaveTimers.values()) {
       clearTimeout(timer);
     }
@@ -1919,7 +1973,12 @@
       </div>
     </div>
 
-    <div class="qn-scroll-content" bind:this={contentRef}>
+    <div
+      class="qn-scroll-content"
+      class:qn-scroll-visible={quickNotesScrollbarVisible}
+      bind:this={contentRef}
+      onscroll={handleQuickNotesScroll}
+    >
     {#if searching}
       <p class="qn-note">{text.saving}</p>
     {:else if searchResults !== null}

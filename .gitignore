@@ -12,6 +12,7 @@ dist
 dist-ssr
 test-results
 playwright-report
+work/
 public/icon-options/
 src-tauri/target
 src-tauri/gen
