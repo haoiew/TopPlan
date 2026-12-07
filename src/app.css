@@ -1721,7 +1721,6 @@ input[type='checkbox']:checked {
 }
 
 .cm-scroller {
-  font-family: "Cascadia Mono", "Cascadia Code", Consolas, "Microsoft YaHei UI", monospace !important;
   font-variant-ligatures: none;
   -webkit-font-smoothing: antialiased;
   text-rendering: geometricPrecision;
@@ -1783,84 +1782,6 @@ input[type='checkbox']:checked {
 
 /* ===== 随手记（Quick Notes）与设置页样式 ===== */
 
-/* 顶栏视图切换 */
-.view-switch {
-  flex: 0 0 auto;
-  margin: 0 6px;
-}
-.view-switch button {
-  min-height: 26px;
-  min-width: 52px;
-  font-size: 12px;
-  font-weight: 560;
-  padding: 0 10px;
-}
-.view-switch button.active {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  border-color: var(--line);
-}
-
-/* 设置页（全窗口覆盖） */
-.settings-page {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  display: flex;
-  flex-direction: column;
-  background: var(--window-bg);
-}
-.settings-page-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 46px;
-  padding: 8px 9px 7px 11px;
-  border-bottom: 1px solid var(--line);
-  background: var(--titlebar-bg);
-}
-.settings-page-head h2 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 720;
-}
-.settings-tabs {
-  display: flex;
-  flex: 1;
-  gap: 4px;
-  overflow-x: auto;
-}
-.settings-tabs button {
-  min-height: 26px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 12px;
-  padding: 0 10px;
-  white-space: nowrap;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
-}
-.settings-tabs button:hover {
-  border-color: var(--line);
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-}
-.settings-tabs button.active {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  border-color: var(--line);
-  font-weight: 600;
-}
-.settings-page-close {
-  flex: 0 0 auto;
-}
-.settings-page-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px;
-}
 .setting-path-row {
   display: flex;
   align-items: center;
@@ -2340,19 +2261,6 @@ input[type='checkbox']:checked {
 }
 
 /* AI 操作区 */
-.qn-ai-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 9px;
-  flex-wrap: wrap;
-}
-.qn-ai-actions .bottom-icon {
-  gap: 4px;
-  min-height: 25px;
-  padding: 0 8px;
-  font-size: 11px;
-}
 .qn-ai-badge {
   display: inline-flex;
   align-items: center;
@@ -2387,62 +2295,12 @@ input[type='checkbox']:checked {
   opacity: 0.5;
   cursor: default;
 }
-
-/* 流式预览 */
-.qn-stream {
-  margin: 4px 9px 8px;
-  border: 1px dashed var(--line);
-  border-radius: 8px;
-  background: var(--panel-bg);
-  padding: 8px 10px;
-  max-height: 40vh;
-  overflow-y: auto;
-}
-.qn-stream-label {
-  margin: 0 0 6px;
-  color: var(--accent-strong);
-  font-size: 11px;
-  font-weight: 600;
-}
-.qn-stream-body {
-  color: var(--ink);
-  font-size: 12px;
-}
-.qn-error {
-  margin: 4px 9px 8px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-  color: var(--danger);
-  font-size: 12px;
-  padding: 7px 9px;
-}
 .qn-note {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
   padding: 14px 9px;
   text-align: center;
-}
-
-/* AI 文档（润色版/总结版全文） */
-.qn-ai-doc {
-  margin: 4px 9px 10px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--panel-bg);
-  padding: 10px 11px;
-}
-.qn-ai-doc-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-.qn-ai-doc-head h3 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 660;
 }
 
 .qn-group {
@@ -2498,19 +2356,6 @@ input[type='checkbox']:checked {
   color: var(--accent-strong);
   font-size: 11px;
   font-weight: 600;
-}
-.qn-card-actions {
-  display: inline-flex;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-.qn-card:hover .qn-card-actions {
-  opacity: 1;
-}
-.qn-card-actions .icon-button {
-  width: 20px;
-  height: 20px;
 }
 .qn-card-body {
   color: var(--ink);
@@ -2667,9 +2512,6 @@ input[type='checkbox']:checked {
 /* ===== 调整：不透明背景 / 紧凑视图切换 / 图片预览 / AI 图标 ===== */
 
 /* 设置页与随手记视图使用实色背景（窗口透明时不再透出桌面） */
-.settings-page {
-  background: var(--surface-panel);
-}
 .qn-view {
   background: var(--surface-panel);
 }
@@ -2681,38 +2523,6 @@ input[type='checkbox']:checked {
 }
 
 /* 顶栏视图切换：紧凑选项框 */
-.view-switch {
-  flex: 0 0 auto;
-  display: flex;
-  gap: 2px;
-  margin: 0 7px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface-2);
-  padding: 2px;
-}
-.view-switch button {
-  min-height: 21px;
-  min-width: 38px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--soft);
-  cursor: pointer;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
-  padding: 0 8px;
-  transition: background 120ms ease, color 120ms ease;
-}
-.view-switch button:hover {
-  color: var(--muted);
-}
-.view-switch button.active {
-  background: var(--accent);
-  color: #ffffff;
-  font-weight: 700;
-}
 
 /* 工具栏紧凑（避免 420px 窗口溢出，保证日历按钮可点） */
 .qn-toolbar {
@@ -2741,20 +2551,6 @@ input[type='checkbox']:checked {
 }
 
 /* AI 图标按钮（纯图标，无文字） */
-.qn-ai-icon {
-  width: 26px;
-  height: 26px;
-  min-height: 26px;
-  padding: 0;
-  justify-content: center;
-}
-.qn-ai-icon svg {
-  display: block;
-}
-.qn-ai-icon.active {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-}
 
 /* 输入区图片预览 */
 .qn-composer-previews {
@@ -2801,44 +2597,6 @@ input[type='checkbox']:checked {
 }
 
 /* 顶栏视图切换：文字式选项 + | 分隔，选中蓝色加粗 */
-.view-switch {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 0;
-  margin: 0 7px;
-  white-space: nowrap;
-}
-.view-switch button {
-  min-height: 22px;
-  min-width: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--soft);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  padding: 0 5px;
-  white-space: nowrap;
-  transition: color 120ms ease;
-}
-.view-switch button:hover {
-  color: var(--muted);
-}
-.view-switch button.active {
-  background: transparent;
-  color: var(--accent-strong);
-  font-weight: 700;
-}
-.view-switch .view-sep {
-  color: var(--line-strong);
-  font-size: 11px;
-  line-height: 1;
-  padding: 0 1px;
-  user-select: none;
-}
 
 /* 顶栏窗口控制按钮紧凑化 */
 .titlebar .window-actions {
@@ -2934,14 +2692,6 @@ input[type='checkbox']:checked {
 .titlebar {
   position: relative;
 }
-.view-switch {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  margin: 0;
-}
 
 /* 随手记使用同一套 TipTap 文档，但卡片需要更紧凑的编辑密度。 */
 .rich-editor-host.rich-editor-compact {
@@ -3029,33 +2779,8 @@ input[type='checkbox']:checked {
   min-width: 0;
   padding: 4px 9px 9px;
 }
-.qn-card-body .rich-editor-host,
-.qn-stream-body .rich-editor-host,
-.qn-ai-doc-body .rich-editor-host {
+.qn-card-body .rich-editor-host {
   min-height: 0;
-}
-.qn-ai-doc {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.qn-ai-doc-body {
-  min-height: 0;
-  flex: 1;
-  overflow-y: auto;
-  padding: 2px 9px 9px;
-}
-.qn-ai-doc-body .rich-editor-host .ProseMirror {
-  font-size: 13px;
-  line-height: 1.7;
-}
-.qn-ai-image-note {
-  margin: 0 9px 6px;
-  color: var(--warning);
-  font-size: 10px;
-  line-height: 1.45;
 }
 
 @media (max-width: 560px) {
@@ -3064,85 +2789,7 @@ input[type='checkbox']:checked {
   }
 }
 
-/* 设置页布局：用一致的字段网格保持标签和控件对齐。 */
-.settings-page {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-panel);
-  color: var(--ink);
-}
-
-.settings-page-head {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 14px;
-  min-height: 60px;
-  padding: 12px 18px 10px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-panel);
-}
-
-.settings-page-head h2 {
-  flex: 0 0 auto;
-  margin: 0;
-  color: var(--ink);
-  font-size: 17px;
-  font-weight: 720;
-  line-height: 1;
-}
-
-.settings-tabs {
-  display: flex;
-  flex: 1 1 auto;
-  gap: 4px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.settings-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-.settings-tabs button {
-  min-height: 34px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 560;
-  padding: 0 14px;
-  white-space: nowrap;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
-}
-
-.settings-tabs button:hover,
-.settings-tabs button.active {
-  border-color: var(--line);
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-}
-
-.settings-tabs button.active {
-  font-weight: 700;
-}
-
-.settings-page-head .settings-page-min,
-.settings-page-head .settings-page-close {
-  flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
-}
-
+/* 设置表单的字段和对齐。 */
 .settings-page-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -3188,7 +2835,7 @@ input[type='checkbox']:checked {
   letter-spacing: 0;
 }
 
-.settings-page .setting-command {
+.settings-window .setting-command {
   width: 100%;
   min-height: 36px;
   margin: 0;
@@ -3201,7 +2848,7 @@ input[type='checkbox']:checked {
   font-weight: 650;
 }
 
-.settings-page .setting-command > span {
+.settings-window .setting-command > span {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -3210,12 +2857,12 @@ input[type='checkbox']:checked {
   white-space: nowrap;
 }
 
-.settings-page .setting-command:hover {
+.settings-window .setting-command:hover {
   border-color: var(--line-strong);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
-.settings-page .setting-row {
+.settings-window .setting-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(132px, 48%);
   align-items: center;
@@ -3226,44 +2873,31 @@ input[type='checkbox']:checked {
   font-size: 12px;
 }
 
-.settings-page .setting-row > span:first-child {
+.settings-window .setting-row > span:first-child {
   min-width: 0;
   line-height: 1.45;
 }
 
-.settings-page .setting-row-toggle {
+.settings-window .setting-row-toggle {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.settings-page .setting-row-control > input:not([type='checkbox']),
-.settings-page .setting-row-control > .setting-key-row {
+.settings-window .setting-row-control > input:not([type='checkbox']),
+.settings-window .setting-row-control > .setting-key-row {
   width: 100%;
   max-width: none;
   min-width: 0;
 }
 
-.settings-page .setting-row input:not([type='checkbox']),
-.settings-page .setting-row select {
-  height: 32px;
+.settings-window .setting-row input:not([type='checkbox']),
+.settings-window .setting-row select {
   min-width: 0;
-  border-color: var(--line);
-  border-radius: 7px;
-  background: var(--input-bg);
   color: var(--ink);
   font-size: 12px;
   padding: 0 9px;
 }
 
-.settings-page .setting-row input:not([type='checkbox']):focus,
-.settings-page .setting-row select:focus,
-.settings-page .hotkey-capture:focus,
-.settings-page .prompt-editor:focus {
-  border-color: var(--accent-strong);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-  outline: none;
-}
-
-.settings-page .setting-row input[type='checkbox'] {
+.settings-window .setting-row input[type='checkbox'] {
   justify-self: end;
   width: 16px;
   height: 16px;
@@ -3271,7 +2905,7 @@ input[type='checkbox']:checked {
   border-radius: 3px;
 }
 
-.settings-page .setting-readonly {
+.settings-window .setting-readonly {
   color: var(--muted);
 }
 
@@ -3282,7 +2916,7 @@ input[type='checkbox']:checked {
   gap: 8px;
 }
 
-.settings-page .setting-label {
+.settings-window .setting-label {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
@@ -3290,18 +2924,18 @@ input[type='checkbox']:checked {
   line-height: 1.4;
 }
 
-.settings-page .segmented-row {
+.settings-window .segmented-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   margin: 0;
 }
 
-.settings-page .theme-row {
+.settings-window .theme-row {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.settings-page .segmented-row button {
+.settings-window .segmented-row button {
   min-height: 32px;
   border-color: var(--line);
   border-radius: 8px;
@@ -3311,48 +2945,48 @@ input[type='checkbox']:checked {
   font-weight: 560;
 }
 
-.settings-page .segmented-row button:hover,
-.settings-page .segmented-row button.active {
+.settings-window .segmented-row button:hover,
+.settings-window .segmented-row button.active {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent-strong);
 }
 
-.settings-page .segmented-row button.active {
+.settings-window .segmented-row button.active {
   font-weight: 700;
 }
 
-.settings-page .mini-opacity-row strong {
+.settings-window .mini-opacity-row strong {
   color: var(--accent-strong);
   font-size: 13px;
   font-weight: 700;
 }
 
-.settings-page .setting-slider {
+.settings-window .setting-slider {
   width: 100%;
   height: 16px;
   margin: 0;
 }
 
-.settings-page .mini-background-heading {
+.settings-window .mini-background-heading {
   margin-top: 2px;
 }
 
-.settings-page .mini-color-presets {
+.settings-window .mini-color-presets {
   grid-template-columns: repeat(7, 32px);
   gap: 6px;
   margin: 0;
 }
 
-.settings-page .mini-color-preset,
-.settings-page .mini-color-custom {
+.settings-window .mini-color-preset,
+.settings-window .mini-color-custom {
   width: 32px;
   height: 32px;
   min-height: 0;
   border-radius: 8px;
 }
 
-.settings-page .mini-color-popover {
+.settings-window .mini-color-popover {
   position: relative;
   inset: auto;
   margin-top: 2px;
@@ -3362,7 +2996,7 @@ input[type='checkbox']:checked {
   box-shadow: none;
 }
 
-.settings-page .setting-path-row {
+.settings-window .setting-path-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 32px;
   gap: 6px;
@@ -3370,91 +3004,54 @@ input[type='checkbox']:checked {
   margin: 0;
 }
 
-.settings-page .setting-path {
-  min-height: 32px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface-2);
-  color: var(--muted);
-  line-height: 30px;
-  padding: 0 9px;
-}
-
-.settings-page .setting-path-row .icon-button {
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface-2);
-}
-
-.settings-page .hotkey-capture {
+.settings-window .hotkey-capture {
   width: 100%;
-  min-height: 34px;
   margin: 0;
-  border-color: var(--line);
-  border-radius: 7px;
-  background: var(--input-bg);
-  color: var(--ink);
   font-size: 12px;
-  text-align: center;
 }
 
-.settings-page .setting-number {
+.settings-window .setting-number {
   width: 100%;
   max-width: none;
 }
 
-.settings-page .setting-key-row {
+.settings-window .setting-key-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 30px 30px;
   align-items: center;
   gap: 5px;
 }
 
-.settings-page .setting-key-row .setting-text {
+.settings-window .setting-key-row .setting-text {
   width: 100%;
 }
 
-.settings-page .setting-key-row .icon-button {
+.settings-window .setting-key-row .icon-button {
   width: 30px;
   height: 30px;
 }
 
-.settings-page .setting-note {
+.settings-window .setting-note {
   margin: -2px 0 0;
   color: var(--muted);
   font-size: 12px;
   line-height: 1.45;
 }
 
-.settings-page .setting-actions-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin: 2px 0 0;
-}
-
-.settings-page .setting-command-inline {
+.settings-window .setting-command-inline {
   width: 100%;
   min-height: 36px;
   margin: 0;
   padding: 0 10px;
 }
 
-.settings-page .setting-result {
+.settings-window .setting-result {
   margin: -2px 0 0;
   font-size: 12px;
   line-height: 1.5;
 }
 
-.settings-page .usage-field {
-  margin-top: 3px;
-  padding-top: 10px;
-  border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
-}
-
-.settings-page .usage-heading {
+.settings-window .usage-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3462,15 +3059,7 @@ input[type='checkbox']:checked {
   min-width: 0;
 }
 
-.settings-page .usage-heading .setting-label {
-  min-width: 0;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.35;
-}
-
-.settings-page .settings-section-unit {
+.settings-window .settings-section-unit {
   margin-left: 6px;
   color: var(--muted);
   font-size: 11px;
@@ -3478,17 +3067,7 @@ input[type='checkbox']:checked {
   white-space: nowrap;
 }
 
-.settings-page .usage-grid {
-  gap: 6px 12px;
-  margin: 0;
-  font-size: 12px;
-}
-
-.settings-page .usage-grid strong {
-  font-weight: 700;
-}
-
-.settings-page .usage-refresh {
+.settings-window .usage-refresh {
   min-height: 28px;
   width: auto;
   min-width: 58px;
@@ -3499,75 +3078,25 @@ input[type='checkbox']:checked {
   white-space: nowrap;
 }
 
-.settings-page .usage-refresh span {
+.settings-window .usage-refresh span {
   white-space: nowrap;
 }
 
-.settings-page .prompt-editor {
+.settings-window .prompt-editor {
   width: 100%;
-  min-height: 148px;
   margin: 0;
-  border-color: var(--line);
-  border-radius: 8px;
-  background: var(--input-bg);
   color: var(--ink);
   font-family: inherit;
   font-size: 12px;
   line-height: 1.6;
   padding: 10px 11px;
-  resize: vertical;
 }
 
 @media (max-width: 520px) {
-  .settings-page-head {
-    gap: 9px;
-    padding-right: 12px;
-    padding-left: 14px;
-  }
-
-  .settings-page-body {
-    padding: 20px 16px 28px;
-  }
-
-  .settings-page .setting-row {
-    grid-template-columns: minmax(0, 1fr) minmax(144px, 46%);
-    gap: 12px;
-  }
-}
-
-@media (max-width: 390px) {
-  .settings-page-head h2 {
-    font-size: 15px;
-  }
-
-  .settings-tabs button {
-    padding: 0 10px;
-  }
-
-  .settings-page .setting-actions-row {
-    grid-template-columns: 1fr;
-  }
+  .settings-window .setting-row { gap: 8px; }
 }
 
 /* QuickNotes interaction/layout pass: the card body is the editor, and AI is a compact tool panel. */
-.qn-ai-panel {
-  flex: 0 0 auto;
-  min-width: 0;
-  margin: 4px 9px 6px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--accent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--surface-2) 78%, var(--panel-bg));
-}
-.qn-ai-panel-head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  min-height: 34px;
-  padding: 0 7px 0 9px;
-}
 .qn-ai-title {
   display: inline-flex;
   flex: 0 1 auto;
@@ -3595,109 +3124,6 @@ input[type='checkbox']:checked {
   font-size: 8px;
   font-weight: 760;
   letter-spacing: 0;
-}
-.qn-ai-panel .qn-ai-actions {
-  flex: 1 1 auto;
-  justify-content: flex-end;
-  min-width: 0;
-  padding: 3px 0;
-}
-.qn-ai-panel .qn-ai-badge {
-  min-width: 0;
-  max-width: min(240px, 32vw);
-  border: 0;
-  background: transparent;
-  padding: 0;
-}
-.qn-ai-panel .qn-polish-name {
-  max-width: 100%;
-}
-.qn-ai-panel .qn-stream {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  max-height: min(220px, 24vh);
-  margin: 0 7px 7px;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
-  border-radius: 6px;
-  background: var(--panel-bg);
-  padding: 6px 8px;
-}
-.qn-stream-label {
-  flex: 0 0 auto;
-  margin: 0 0 4px;
-  font-size: 10px;
-}
-.qn-stream-body {
-  min-height: 0;
-  max-height: 162px;
-  overflow-y: auto;
-}
-.qn-stream-body .rich-editor-host .ProseMirror {
-  width: 100%;
-  min-height: 1.45em;
-  box-sizing: border-box;
-  padding: 2px 3px 6px;
-  font-size: 11px;
-  line-height: 1.45;
-}
-.qn-ai-panel .qn-ai-image-note,
-.qn-ai-panel .qn-error {
-  margin: 0 7px 7px;
-}
-
-.qn-ai-doc {
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: min(520px, 60vh);
-  display: flex;
-  flex-direction: column;
-  margin: 4px 9px 8px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel-bg);
-  padding: 0;
-}
-.qn-ai-doc-head {
-  flex: 0 0 auto;
-  min-width: 0;
-  min-height: 34px;
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0 9px;
-  border-bottom: 0;
-  position: relative;
-}
-.qn-ai-doc-head::after {
-  position: absolute;
-  right: 8px;
-  bottom: 0;
-  left: 8px;
-  height: 1px;
-  background: color-mix(in srgb, var(--line) 42%, transparent);
-  content: '';
-}
-.qn-ai-doc-head h3 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.qn-ai-doc-body {
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: min(460px, calc(60vh - 34px));
-  overflow-y: auto;
-  padding: 0 9px 7px;
-}
-.qn-ai-doc-body .rich-editor-host .ProseMirror {
-  width: 100%;
-  min-height: 1.5em;
-  box-sizing: border-box;
-  padding: 5px 0 10px;
-  font-size: 12px;
-  line-height: 1.58;
 }
 
 .qn-grid {
@@ -3790,17 +3216,6 @@ input[type='checkbox']:checked {
 .qn-card-save-state-done {
   color: var(--accent-strong);
 }
-.qn-card-actions {
-  opacity: 0;
-}
-.qn-card:hover .qn-card-actions,
-.qn-card:focus-within .qn-card-actions {
-  opacity: 1;
-}
-.qn-card-actions .icon-button {
-  width: 20px;
-  height: 20px;
-}
 .qn-card-body {
   flex: 1 1 auto;
   min-width: 0;
@@ -3870,37 +3285,21 @@ input[type='checkbox']:checked {
 }
 
 @media (hover: none) {
-  .qn-card-actions,
   .qn-group-delete {
     opacity: 1;
   }
 }
 
 @media (max-width: 560px) {
-  .titlebar .view-switch {
-    position: static;
-    flex: 0 0 auto;
-    transform: none;
-    margin: 0;
-  }
   .titlebar .identity-copy {
     max-width: 108px;
   }
   .titlebar .document-title {
     max-width: 108px;
   }
-  .qn-ai-panel-head {
-    align-items: flex-start;
-    flex-wrap: wrap;
-    padding-top: 3px;
-    padding-bottom: 2px;
-  }
   .qn-ai-title {
     flex: 1 1 72px;
     min-height: 27px;
-  }
-  .qn-ai-panel .qn-ai-actions {
-    flex: 1 1 170px;
   }
   .qn-card-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -3943,60 +3342,6 @@ input[type='checkbox']:checked {
   table-layout: fixed;
   overflow: visible;
   word-break: break-word;
-}
-
-.qn-ai-panel {
-  margin: 0 9px 3px;
-  overflow: visible;
-  border: 0;
-  border-left: 0;
-  border-radius: 0;
-  background: transparent;
-}
-.qn-ai-panel-head {
-  min-height: 26px;
-  justify-content: flex-end;
-  gap: 3px;
-  padding: 0;
-}
-.qn-ai-panel .qn-ai-actions {
-  flex: 0 0 auto;
-  flex-wrap: nowrap;
-  gap: 2px;
-  padding: 0;
-}
-.qn-ai-panel .qn-ai-badge {
-  flex: 0 0 6px;
-  width: 6px;
-  min-height: 6px;
-  max-width: 6px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  padding: 0;
-}
-.qn-ai-panel .qn-polish-name {
-  display: none;
-}
-.qn-ai-panel .qn-stale {
-  display: block;
-  width: 6px;
-  height: 6px;
-  box-sizing: border-box;
-  border-radius: 50%;
-  background: var(--warning);
-  font-size: 0;
-  padding: 0;
-}
-.qn-ai-panel .qn-ai-icon,
-.qn-ai-panel .bottom-icon {
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
-  padding: 0;
-}
-.qn-ai-panel .bottom-icon span {
-  display: none;
 }
 
 /* 随手记快速切换侧栏 */
@@ -4213,29 +3558,6 @@ input[type='checkbox']:checked {
     display: none;
   }
 }
-.qn-ai-panel .qn-stream {
-  max-height: none;
-  margin: 2px 0 4px;
-  overflow: visible;
-  border: 1px solid color-mix(in srgb, var(--line) 80%, var(--accent));
-  border-radius: 7px;
-  background: var(--panel-bg);
-  padding: 6px 8px;
-}
-.qn-ai-panel .qn-stream-body {
-  max-height: none;
-  overflow: visible;
-}
-.qn-ai-panel .qn-stream-body .rich-editor-host .ProseMirror {
-  min-height: 1.45em;
-  padding: 2px 3px 5px;
-  font-size: 12px;
-  line-height: 1.5;
-}
-.qn-ai-panel .qn-ai-image-note,
-.qn-ai-panel .qn-error {
-  margin: 2px 0 4px;
-}
 
 .qn-composer-editor-host .ProseMirror img {
   width: auto;
@@ -4247,150 +3569,21 @@ input[type='checkbox']:checked {
 }
 
 @media (max-width: 560px) {
-  .qn-ai-panel-head {
-    min-height: 25px;
-    padding: 0;
-  }
   .qn-card-body {
     max-height: none;
   }
 }
-
-/* AI generation status stays in one frame; output is added only after the first chunk. */
-.qn-ai-panel .qn-stream {
-  margin: 3px 0 7px;
-  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--line));
-  border-radius: 8px;
-  background: var(--panel-bg);
-  padding: 7px 9px 8px;
-}
-.qn-stream-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-.qn-stream-label {
-  display: inline-flex;
-  min-width: 0;
-  align-items: center;
-  gap: 0;
-  margin: 0;
-  color: var(--accent-strong);
-  font-size: 11px;
-  font-weight: 650;
-  line-height: 1.4;
-}
-.qn-loading-dots {
-  display: inline-flex;
-  width: 16px;
-  align-items: center;
-  justify-content: flex-start;
-}
-.qn-loading-dots span {
-  display: inline-block;
-  color: currentColor;
-  opacity: 0.25;
-  animation: qn-loading-dot 1.05s ease-in-out infinite;
-}
-.qn-loading-dots span:nth-child(2) {
-  animation-delay: 0.16s;
-}
-.qn-loading-dots span:nth-child(3) {
-  animation-delay: 0.32s;
-}
-@keyframes qn-loading-dot {
-  0%,
-  35%,
-  100% {
-    opacity: 0.25;
-  }
-  15% {
-    opacity: 1;
-  }
-}
-.qn-stream-head .qn-ai-actions,
-.qn-ai-doc-head .qn-ai-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 2px;
-  margin-left: auto;
-  padding: 0;
-}
-.qn-stream-metrics {
-  display: inline-flex;
-  min-width: 0;
-  align-items: center;
-  gap: 5px;
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.35;
-  white-space: nowrap;
-}
-.qn-stream-metrics-separator {
-  color: color-mix(in srgb, var(--muted) 64%, transparent);
-}
-.qn-stream-head .qn-ai-actions {
-  margin-left: 0;
-}
-.qn-stream-head .qn-ai-actions .bottom-icon,
-.qn-ai-doc-head .qn-ai-actions .bottom-icon {
-  width: 25px;
-  height: 25px;
-  min-height: 25px;
-  padding: 0;
-}
-.qn-ai-panel .qn-stream-body {
-  margin-top: 8px;
-  padding-top: 5px;
-  border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
-}
-.qn-ai-panel .qn-stream-body .rich-editor-host .ProseMirror {
-  min-height: 1.45em;
-  padding: 2px 3px 4px;
-  font-size: 12px;
-  line-height: 1.5;
-}
-.qn-ai-panel .qn-ai-image-note {
-  margin: 7px 0 0;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.45;
-}
-.qn-ai-panel .qn-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 3px 0 7px;
-  padding: 7px 9px;
-}
-.qn-ai-panel .qn-error > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.qn-ai-doc-head .qn-ai-actions {
-  flex-wrap: nowrap;
-}
-.qn-ai-icon,
 .qn-version-toggle {
   position: relative;
   display: grid;
   place-items: center;
   line-height: 0;
 }
-.qn-ai-icon .qn-ai-spark,
 .qn-version-toggle .qn-ai-spark {
   display: block;
   width: 13px;
   height: 13px;
 }
-.qn-ai-icon .qn-ai-glyph,
 .qn-version-toggle .qn-ai-glyph {
   position: absolute;
   top: 4px;
@@ -4410,12 +3603,6 @@ input[type='checkbox']:checked {
   top: 4px;
   right: 4px;
   font-size: 5px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .qn-loading-dots span {
-    animation: none;
-    opacity: 0.65;
-  }
 }
 
 /* Compact flomo-like capture surface. The native window is transparent, so the
@@ -4589,35 +3776,6 @@ input[type='checkbox']:checked {
 .qn-composer-send-label {
   display: none;
 }
-.qn-composer-format-menu {
-  position: absolute;
-  right: 153px;
-  bottom: 48px;
-  z-index: 4;
-  display: flex;
-  gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface);
-  box-shadow: 0 10px 24px rgba(30, 50, 70, 0.14);
-}
-.qn-composer-format-menu button {
-  display: grid;
-  width: 28px;
-  height: 26px;
-  place-items: center;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  padding: 0;
-}
-.qn-composer-format-menu button:hover {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-}
 
 /* The AI action sits beside the search field; the compact panel remains for
    generated-document actions and streaming/error feedback. */
@@ -4785,10 +3943,6 @@ html.quick-capture-window .quick-capture {
   width: 12px;
   height: 12px;
   transform: translate(0.5px, -0.5px);
-}
-.qn-composer-format-menu {
-  right: 112px;
-  bottom: 39px;
 }
 
 /* AI is a peer of the search field, styled like the return-to-today icon. */
@@ -5336,8 +4490,6 @@ html.quick-capture-window .quick-capture {
   transform: translate(-0.5px, 0.5px);
 }
 
-/* The settings extension shares the main window frame and occupies a real
-   second column when the main window is widened by the native shell. */
 .titlebar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -5353,14 +4505,6 @@ html.quick-capture-window .quick-capture {
   flex: 0 1 auto;
 }
 
-.titlebar .view-switch {
-  position: static;
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: center;
-  margin: 0;
-  transform: none;
-}
 
 .titlebar .window-actions {
   grid-column: 3;
@@ -5370,12 +4514,6 @@ html.quick-capture-window .quick-capture {
   flex: 0 0 auto;
 }
 
-.titlebar .settings-toggle.active {
-  border-color: var(--line);
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-}
-
 .app-content {
   display: grid;
   flex: 1 1 auto;
@@ -5383,10 +4521,6 @@ html.quick-capture-window .quick-capture {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-}
-
-.app-content.settings-open {
-  grid-template-columns: minmax(0, 1fr) 320px;
 }
 
 .primary-surface {
@@ -5401,289 +4535,24 @@ html.quick-capture-window .quick-capture {
 .primary-surface > .titlebar {
   flex: 0 0 auto;
 }
-
-.settings-page .settings-page-head {
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 7px;
-  min-height: 54px;
-  padding: 9px 12px;
-}
-
-.settings-page-title {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  color: var(--ink);
-}
-
-.settings-page .settings-tabs {
-  justify-content: center;
-  align-items: center;
-  gap: 2px;
-}
-
-.settings-page .settings-tabs button {
-  min-height: 30px;
-  border-radius: 7px;
-  font-size: 13px;
-  padding: 0 11px;
-}
-
-.settings-page-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.settings-page .settings-page-actions .icon-button {
-  width: 28px;
-  height: 28px;
-}
-
-.settings-page.settings-extension {
-  position: relative;
-  inset: auto;
-  z-index: auto;
-  display: flex;
-  width: 320px;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
-  overflow: hidden;
-  border: 0;
-  border-left: 1px solid var(--line);
-  border-radius: 0;
-  background: var(--surface-panel);
-  box-shadow: none;
-  color: var(--ink);
-}
-
-.settings-page.settings-extension .settings-page-head {
-  display: grid;
-  flex: 0 0 auto;
-  grid-template-columns: 30px minmax(0, 1fr) 30px;
-  gap: 6px;
-  min-height: 54px;
-  padding: 9px 10px;
-}
-
-.settings-page.settings-extension .settings-tabs {
-  display: flex;
-  justify-content: center;
-  gap: 2px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.settings-page.settings-extension .settings-tabs button {
-  min-height: 30px;
-  border-radius: 7px;
-  font-size: 13px;
-  padding: 0 10px;
-}
-
-.settings-page.settings-extension .settings-page-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 2px;
-}
-
-.settings-page.settings-extension .settings-page-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  padding: 14px 16px 26px;
-  scrollbar-color: transparent transparent;
-  scrollbar-width: thin;
-}
-
-.settings-page.settings-extension .settings-content {
-  max-width: none;
-}
-
-.settings-page.settings-extension .settings-section {
-  gap: 6px;
-  margin-bottom: 12px;
-  padding-bottom: 12px;
-}
-
-.settings-page.settings-extension .settings-section-heading h3 {
-  font-size: 13px;
-}
-
-.settings-page.settings-extension .setting-command {
-  min-height: 32px;
-  font-size: 11px;
-}
-
-.settings-page.settings-extension .setting-row {
-  grid-template-columns: minmax(0, 1fr) minmax(112px, 48%);
-  gap: 9px;
-  min-height: 30px;
-  font-size: 11px;
-}
-
-.settings-page.settings-extension .setting-row input:not([type='checkbox']),
-.settings-page.settings-extension .setting-row select {
-  height: 30px;
-  font-size: 11px;
-}
-
-.settings-page.settings-extension .setting-label,
-.settings-page.settings-extension .setting-note {
-  font-size: 11px;
-}
-
-.settings-page.settings-extension .setting-choice {
-  gap: 6px;
-}
-
-.settings-page.settings-extension .segmented-row {
-  gap: 5px;
-}
-
-.settings-page.settings-extension .segmented-row button {
-  min-height: 30px;
-  border-radius: 7px;
-  font-size: 11px;
-}
-
-.settings-page.settings-extension .setting-slider {
-  height: 14px;
-}
-
-.settings-page.settings-extension .mini-color-presets {
-  grid-template-columns: repeat(7, 26px);
-  gap: 5px;
-}
-
-.settings-page.settings-extension .mini-color-preset,
-.settings-page.settings-extension .mini-color-custom {
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-}
-
-.settings-page.settings-extension .prompt-editor {
-  min-height: 124px;
-  padding: 8px 9px;
-}
-
-.settings-page.settings-extension .setting-actions-row {
-  gap: 6px;
-}
-
-.settings-page.settings-extension .setting-command-inline {
-  min-height: 32px;
-  padding: 0 8px;
-  font-size: 11px;
-}
-
-.settings-page.settings-extension .usage-refresh {
-  min-height: 26px;
-  min-width: 56px;
-  font-size: 11px;
-}
-
-.settings-page.settings-extension.scroll-visible .settings-page-body,
-.settings-page.settings-extension .settings-page-body:hover {
-  scrollbar-color: rgba(116, 139, 164, 0.2) transparent;
-}
-
-.settings-page.settings-extension .settings-page-body::-webkit-scrollbar-thumb {
-  background: transparent;
-}
-
-.settings-page.settings-extension.scroll-visible .settings-page-body::-webkit-scrollbar-thumb,
-.settings-page.settings-extension .settings-page-body:hover::-webkit-scrollbar-thumb {
-  background: rgba(116, 139, 164, 0.16);
-  background-clip: padding-box;
-}
-
-@media (max-width: 760px) {
-  .titlebar .view-switch {
-    position: static;
-    flex: 0 0 auto;
-    margin: 0;
-    transform: none;
-  }
-
-  .settings-page.settings-extension .settings-page-body {
-    padding-right: 14px;
-    padding-left: 14px;
-  }
-}
-
-/* Keep AI actions pinned to the far edge, and leave the middle of the
-   generation row available for a quiet reasoning preview. */
-.qn-ai-doc-head,
 .qn-group {
   display: flex;
   align-items: center;
 }
 
-.qn-ai-doc-head .qn-ai-actions,
 .qn-group .qn-group-actions {
   margin-left: auto;
   flex: 0 0 auto;
 }
 
-.qn-stream-head {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) max-content 25px;
-  gap: 8px;
-  width: 100%;
-}
-
-.qn-stream-label {
-  flex: 0 0 auto;
-}
-
-.qn-loading-dots {
-  margin-left: 5px;
-}
-
-.qn-thinking-preview {
-  display: block;
-  min-width: 0;
-  width: 100%;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 9px;
-  font-weight: 400;
-  line-height: 1.35;
-  opacity: 0.62;
-  white-space: nowrap;
-}
-
-.qn-stream-metrics {
-  grid-column: 3;
-  flex: 0 0 auto;
-  min-width: 128px;
-  margin-left: 0;
-  justify-content: flex-end;
-}
-
-.qn-stream-head .qn-ai-actions {
-  grid-column: 4;
-}
-
-.qn-token-arrow {
-  color: var(--accent-strong);
-  font-weight: 760;
-}
-
 .qn-toolbar .qn-search-ai-button .qn-ai-glyph,
-.qn-ai-icon .qn-ai-glyph,
 .qn-version-toggle .qn-ai-glyph {
   top: 5px;
   right: 5px;
 }
 
 /* Quick notes use one scroll surface for the composer, AI output, and cards. */
-.document-surface,
+.plan-editor .cm-scroller,
 .quick-capture-editor {
   scrollbar-width: thin;
   scrollbar-color: rgba(116, 139, 164, 0.2) transparent;
@@ -5701,7 +4570,7 @@ html.quick-capture-window .quick-capture {
   scrollbar-color: rgba(116, 139, 164, calc(0.2 * var(--qn-scrollbar-opacity))) transparent;
 }
 
-.document-surface::-webkit-scrollbar-thumb,
+.plan-editor .cm-scroller::-webkit-scrollbar-thumb,
 .quick-capture-editor::-webkit-scrollbar-thumb {
   background: rgba(116, 139, 164, 0.16);
   background-clip: padding-box;
@@ -5719,32 +4588,15 @@ html.quick-capture-window .quick-capture {
 
 .qn-grid,
 .qn-card-body,
-.qn-search-results,
-.qn-stream-body,
-.qn-ai-doc-body {
+.qn-search-results {
   max-height: none;
   overflow: visible;
 }
 
 .qn-grid,
 .qn-composer,
-.qn-search-results,
-.qn-ai-panel,
-.qn-ai-doc {
+.qn-search-results {
   flex: 0 0 auto;
-}
-
-.qn-ai-doc {
-  max-height: none;
-}
-
-.qn-ai-doc-body {
-  flex: 0 0 auto;
-}
-
-.qn-scroll-content .qn-stream {
-  max-height: none;
-  overflow: visible;
 }
 
 /* The scrollbar already occupies the right edge of this viewport. Keep the
@@ -5753,9 +4605,4 @@ html.quick-capture-window .quick-capture {
 .qn-scroll-content > .qn-grid,
 .qn-scroll-content > .qn-search-results {
   padding-right: 0;
-}
-
-.qn-scroll-content > .qn-ai-panel,
-.qn-scroll-content > .qn-ai-doc {
-  margin-right: 0;
 }

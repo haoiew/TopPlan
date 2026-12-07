@@ -1,5 +1,6 @@
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type LanguageMode = 'zh' | 'en';
+export type AiProvider = 'opencode-go' | 'compatible';
 export type ViewMode = 'edit' | 'preview' | 'split';
 export type ImageStatus = 'ok' | 'missing' | 'external';
 
@@ -15,6 +16,7 @@ export interface AppSettings {
   };
   hotkey: string;
   autoStart: boolean;
+  startupView: 'plan' | 'quickNotes';
   dailyFile: {
     enabled: boolean;
     pattern: 'YYYY-MM-DD.md';
@@ -43,6 +45,10 @@ export interface QuickNotesSettings {
   /** 快速记录窗上次拖动后的位置（逻辑像素） */
   capturePosition: { x: number; y: number } | null;
   ai: {
+    provider: AiProvider;
+    goApiKey: string;
+    /** Empty means select an available free Go model for each request. */
+    goModel: string;
     /** OpenAI 兼容 API base URL（默认 https://api.xiaomimimo.com/v1） */
     baseUrl: string;
     apiKey: string;
@@ -59,6 +65,13 @@ export interface QuickNotesSettings {
     priceOutput: number;
   };
 }
+
+export type SettingsPatch = Partial<Omit<AppSettings, 'window' | 'dailyFile' | 'miniNote' | 'quickNotes'>> & {
+  window?: Partial<AppSettings['window']>;
+  dailyFile?: Partial<AppSettings['dailyFile']>;
+  miniNote?: Partial<AppSettings['miniNote']>;
+  quickNotes?: Partial<Omit<QuickNotesSettings, 'ai'>> & { ai?: Partial<QuickNotesSettings['ai']> };
+};
 
 export interface PlanFile {
   path: string;

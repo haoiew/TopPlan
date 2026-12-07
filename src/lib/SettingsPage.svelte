@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { ExternalLink, Eye, EyeOff, FolderOpen, Pipette, RefreshCw, Settings, Sparkles, Trash2, X } from '@lucide/svelte';
-  import type { AppSettings, LanguageMode, ThemeMode } from '../types';
+  import { Check, ChevronDown, ChevronUp, Database, ExternalLink, Eye, EyeOff, FolderOpen, Minus, NotebookPen, PanelsTopLeft, Pencil, Pin, Pipette, RefreshCw, Settings, Sparkles, Square, SquareCheck, Trash2, X } from '@lucide/svelte';
+  import type { AiProvider, AppSettings, LanguageMode, SettingsPatch, ThemeMode } from '../types';
   import {
     clampColorChannel,
     clampHue,
@@ -11,21 +11,31 @@
     normalizeColor,
     rgbValueToColor,
   } from './colorUtils';
-  import { getAiUsage, openExternalUrl, testAiConnection, type AiUsageSummary } from './tauriClient';
+  import { getAiUsage, isTauriRuntime, listOpenCodeGoModels, openExternalUrl, testAiConnection, type AiUsageSummary, type OpenCodeGoModel } from './tauriClient';
 
-  type SettingsTab = 'general' | 'quickNotes';
+  const tabs = [
+    { id: 'general', label: 'settingsGeneralTab', icon: Database },
+    { id: 'appearance', label: 'settingsAppearanceTab', icon: PanelsTopLeft },
+    { id: 'quickNotes', label: 'tabQuickNotes', icon: NotebookPen },
+    { id: 'ai', label: 'settingsAiTab', icon: Sparkles },
+  ] as const;
+  type SettingsTab = typeof tabs[number]['id'];
 
   export let settings: AppSettings;
   export let text: Record<string, string>;
   export let onClose: () => void;
-  export let onUpdate: (next: Partial<AppSettings>) => void;
+  export let onMinimize: () => void;
+  export let onUpdate: (next: SettingsPatch) => void;
+  export let error = '';
+  export let ready = true;
+  export let workspacePending = false;
   export let chooseWorkspace: () => void;
+  export let applyWorkspace: (path: string) => void;
   export let toggleDailyFile: () => void;
   export let toggleAutostart: () => void;
   export let setMiniOpacity: (value: string) => void;
   export let setMiniBackgroundColor: (color: string) => void;
   export let chooseQuickNotesFolder: () => void;
-  export let revealScrollbars: () => void = () => {};
 
   const MINI_BACKGROUND_PRESETS = ['#ffffff', '#f7fbff', '#f4fbf2', '#fff8ec', '#fff6fa', '#f6f3ff'];
   const MINI_COLOR_CHANNELS: Array<{ key: 'r' | 'g' | 'b'; label: string }> = [
@@ -34,17 +44,23 @@
     { key: 'b', label: 'B' },
   ];
   const OFFICIAL_USAGE_URL = 'https://platform.xiaomimimo.com/#/console/usage';
+  const OPENCODE_GO_USAGE_URL = 'https://opencode.ai/console/go';
 
   let activeTab: SettingsTab = 'general';
+  let workspaceDraft = settings.workspaceRoot ?? '';
+  let expandedPrompt: 'polishPrompt' | 'summaryPrompt' | null = null;
   let miniColorPickerOpen = false;
   let showApiKey = false;
   let capturingHotkey = false;
   let hotkeyDraft = settings.quickNotes.hotkey;
   let testing = false;
+  let goModels: OpenCodeGoModel[] | null = null;
+  let modelLoadId = 0;
   let testResult: { ok: boolean; latencyMs?: number; models?: string[]; error?: string } | null = null;
   let usage: AiUsageSummary | null = null;
   let usageError = false;
   let scrollVisible = false;
+  let settingsBody: HTMLDivElement;
   let scrollTimer: ReturnType<typeof setTimeout> | null = null;
 
   $: miniBackgroundHsv = colorToHsv(settings.miniNote.backgroundColor);
@@ -57,14 +73,67 @@
   }
 
   $: quickNotesFolderLabel = settings.quickNotes.folderPath ?? text.quickNotesFolderDefaultHint;
-  $: quickNotesRoot = settings.quickNotes.folderPath ?? (settings.workspaceRoot ? settings.workspaceRoot + '/QuickNotes' : null);
+  $: workspaceRoot = settings.workspaceRoot;
+  $: workspaceDraft = workspaceRoot ?? '';
+  $: useGo = settings.quickNotes.ai.provider === 'opencode-go';
+  $: freeGoModels = goModels?.filter(model => model.free) ?? [];
+  $: paidGoModels = goModels?.filter(model => !model.free) ?? [];
+  $: selectedGoModel = settings.quickNotes.ai.goModel
+    ? goModels?.find(model => model.id === settings.quickNotes.ai.goModel)
+    : freeGoModels[0];
 
   function updateQuickNotes(next: Partial<AppSettings['quickNotes']>): void {
-    onUpdate({ quickNotes: { ...settings.quickNotes, ...next } });
+    onUpdate({ quickNotes: next });
   }
 
   function updateAi(next: Partial<AppSettings['quickNotes']['ai']>): void {
-    onUpdate({ quickNotes: { ...settings.quickNotes, ai: { ...settings.quickNotes.ai, ...next } } });
+    onUpdate({ quickNotes: { ai: next } });
+  }
+
+  function activateTab(tab: SettingsTab): void {
+    activeTab = tab;
+    if (settingsBody) settingsBody.scrollTop = 0;
+    if (isTauriRuntime && tab === 'ai' && useGo && goModels === null && !testing) void loadGoModels();
+  }
+
+  function changeProvider(provider: AiProvider): void {
+    modelLoadId += 1;
+    showApiKey = false;
+    testing = false;
+    testResult = null;
+    updateAi({ provider });
+    if (isTauriRuntime && provider === 'opencode-go' && goModels === null) void loadGoModels();
+  }
+
+  function changeApiKey(value: string): void {
+    if (useGo) {
+      modelLoadId += 1;
+      testing = false;
+      testResult = null;
+      goModels = null;
+      updateAi({ goApiKey: value });
+    } else {
+      updateAi({ apiKey: value });
+    }
+  }
+
+  async function loadGoModels(): Promise<void> {
+    const requestId = ++modelLoadId;
+    testing = true;
+    testResult = null;
+    const started = performance.now();
+    try {
+      const models = await listOpenCodeGoModels(settings.quickNotes.ai.goApiKey);
+      if (requestId !== modelLoadId) return;
+      goModels = models;
+      testResult = { ok: true, latencyMs: Math.round(performance.now() - started) };
+    } catch (reason) {
+      if (requestId !== modelLoadId) return;
+      goModels = null;
+      testResult = { ok: false, error: reason instanceof Error ? reason.message : String(reason) };
+    } finally {
+      if (requestId === modelLoadId) testing = false;
+    }
   }
 
   async function loadUsage(): Promise<void> {
@@ -85,7 +154,6 @@
       scrollVisible = false;
       scrollTimer = null;
     }, 3000);
-    revealScrollbars();
   }
 
   async function runTestConnection(): Promise<void> {
@@ -187,69 +255,66 @@
   });
 </script>
 
-<aside
-  class:scroll-visible={scrollVisible}
-  class="settings-page settings-extension"
-  style={'--mini-slider-opacity: ' + settings.miniNote.opacity}
-  aria-label={text.settings}
->
-  <header class="settings-page-head" data-tauri-drag-region>
-    <span class="settings-page-title" title={text.settings} role="img" aria-label={text.settings}>
-      <Settings size={19} strokeWidth={1.8} aria-hidden="true" />
-    </span>
-    <div class="settings-tabs" role="tablist" aria-label={text.settings}>
-      <button role="tab" aria-selected={activeTab === 'general'} class:active={activeTab === 'general'} onclick={() => (activeTab = 'general')}>
-        {text.tabGeneral}
-      </button>
-      <button role="tab" aria-selected={activeTab === 'quickNotes'} class:active={activeTab === 'quickNotes'} onclick={() => (activeTab = 'quickNotes')}>
-        {text.tabQuickNotes}
-      </button>
-    </div>
+<main class="settings-window" aria-label={text.settings} style={'--mini-slider-opacity: ' + settings.miniNote.opacity}>
+  <header class="settings-window-head" data-tauri-drag-region>
+    <h1 data-tauri-drag-region><Settings size={17} aria-hidden="true" />{text.settings}</h1>
     <div class="settings-page-actions">
-      <button class="icon-button settings-page-close" title={text.closeSettings} aria-label={text.closeSettings} onclick={onClose}>
-        <X size={14} />
-      </button>
+      <button class="icon-button" title={text.minimizeWindow} aria-label={text.minimizeWindow} onclick={onMinimize}><Minus size={15} /></button>
+      <button class="icon-button" title={text.closeSettings} aria-label={text.closeSettings} onclick={onClose}><X size={15} /></button>
     </div>
   </header>
-
-  <div class="settings-page-body" onscroll={revealSettingsScrollbars}>
-    <div class="settings-content">
+  {#if error}<p class="settings-window-error" role="alert">{error}</p>{/if}
+  {#if ready}
+    <div class="settings-window-layout">
+      <nav class="settings-categories" aria-label={text.settings}>
+        {#each tabs as tab}
+          <button class:active={activeTab === tab.id}
+            aria-current={activeTab === tab.id ? 'page' : undefined}
+            onclick={() => activateTab(tab.id)}>
+            <tab.icon size={16} aria-hidden="true" />
+            <span>{text[tab.label]}</span>
+          </button>
+        {/each}
+      </nav>
+      <div bind:this={settingsBody} class="settings-page-body" class:scroll-visible={scrollVisible} onscroll={revealSettingsScrollbars}>
+      {#key activeTab}
+      <div class="settings-content" class:settings-compact={activeTab === 'general' || activeTab === 'quickNotes'}>
+        <h2>{text[tabs.find(tab => tab.id === activeTab)!.label]}</h2>
       {#if activeTab === 'general'}
         <section class="settings-section">
           <div class="settings-section-heading">
             <h3>{text.settingsDataSection}</h3>
           </div>
-          <button class="setting-command" onclick={chooseWorkspace}>
-            <FolderOpen size={16} />
-            <span>{text.chooseAnotherFolder}</span>
-          </button>
+          <form class="settings-workspace-field" onsubmit={(event) => { event.preventDefault(); applyWorkspace(workspaceDraft); }}>
+            <label for="settings-workspace-path" class="setting-label">{text.workspaceDirectory}</label>
+            <div class="settings-workspace-controls">
+              <input id="settings-workspace-path" class="setting-text" bind:value={workspaceDraft}
+                spellcheck="false" autocomplete="off" placeholder={text.workspaceDirectoryHint} disabled={workspacePending} />
+              <button type="button" class="icon-button" title={text.chooseAnotherFolder} aria-label={text.chooseAnotherFolder}
+                disabled={workspacePending} onclick={chooseWorkspace}><FolderOpen size={16} /></button>
+              <button type="submit" class="setting-command" disabled={workspacePending || !workspaceDraft.trim() || workspaceDraft === (workspaceRoot ?? '')}>
+                {workspacePending ? text.workspaceSwitching : text.planApply}
+              </button>
+            </div>
+          </form>
           <label class="setting-row setting-row-toggle">
             <span>{text.autostart}</span>
             <input type="checkbox" checked={settings.autoStart} onchange={toggleAutostart} />
           </label>
+          <label class="setting-row setting-row-toggle">
+            <span>{text.workspaceTopmost}</span>
+            <input type="checkbox" checked={settings.window.alwaysOnTop}
+              onchange={(event) => onUpdate({ window: { alwaysOnTop: event.currentTarget.checked } })} />
+          </label>
+          <label class="setting-row setting-row-control">
+            <span>{text.startupView}</span>
+            <select aria-label={text.startupView} value={settings.startupView}
+              onchange={(event) => onUpdate({ startupView: event.currentTarget.value === 'quickNotes' ? 'quickNotes' : 'plan' })}>
+              <option value="plan">{text.startupPlan}</option>
+              <option value="quickNotes">{text.tabQuickNotes}</option>
+            </select>
+          </label>
         </section>
-
-        <section class="settings-section">
-          <div class="settings-section-heading">
-            <h3>{text.settingsAppearanceSection}</h3>
-          </div>
-          <div class="setting-choice">
-            <div class="setting-label">{text.language}</div>
-            <div class="segmented-row language-row">
-              <button class:active={settings.language === 'zh'} onclick={() => onUpdate({ language: 'zh' as LanguageMode })}>中文</button>
-              <button class:active={settings.language === 'en'} onclick={() => onUpdate({ language: 'en' as LanguageMode })}>English</button>
-            </div>
-          </div>
-          <div class="setting-choice">
-            <div class="setting-label">{text.theme}</div>
-            <div class="segmented-row theme-row">
-              <button class:active={settings.theme === 'system'} onclick={() => onUpdate({ theme: 'system' as ThemeMode })}>{text.system}</button>
-              <button class:active={settings.theme === 'light'} onclick={() => onUpdate({ theme: 'light' as ThemeMode })}>{text.light}</button>
-              <button class:active={settings.theme === 'dark'} onclick={() => onUpdate({ theme: 'dark' as ThemeMode })}>{text.dark}</button>
-            </div>
-          </div>
-        </section>
-
         <section class="settings-section">
           <div class="settings-section-heading">
             <h3>{text.settingsBehaviorSection}</h3>
@@ -264,26 +329,52 @@
           </label>
         </section>
 
+      {:else if activeTab === 'appearance'}
+        <section class="settings-section">
+          <div class="settings-section-heading">
+            <h3>{text.settingsAppearanceSection}</h3>
+          </div>
+          <div class="setting-choice">
+            <div class="setting-label">{text.language}</div>
+            <div class="segmented-row language-row">
+              <button class:active={settings.language === 'zh'} aria-pressed={settings.language === 'zh'} onclick={() => onUpdate({ language: 'zh' as LanguageMode })}>中文</button>
+              <button class:active={settings.language === 'en'} aria-pressed={settings.language === 'en'} onclick={() => onUpdate({ language: 'en' as LanguageMode })}>English</button>
+            </div>
+          </div>
+          <div class="setting-choice">
+            <div class="setting-label">{text.theme}</div>
+            <div class="segmented-row theme-row">
+              <button class:active={settings.theme === 'system'} aria-pressed={settings.theme === 'system'} onclick={() => onUpdate({ theme: 'system' as ThemeMode })}>{text.system}</button>
+              <button class:active={settings.theme === 'light'} aria-pressed={settings.theme === 'light'} onclick={() => onUpdate({ theme: 'light' as ThemeMode })}>{text.light}</button>
+              <button class:active={settings.theme === 'dark'} aria-pressed={settings.theme === 'dark'} onclick={() => onUpdate({ theme: 'dark' as ThemeMode })}>{text.dark}</button>
+            </div>
+          </div>
+        </section>
+
         <section class="settings-section settings-mini-section">
           <div class="settings-section-heading">
             <h3>{text.settingsMiniSection}</h3>
           </div>
-          <div class="setting-row setting-row-toggle mini-opacity-row">
-            <span>{text.miniOpacity}</span>
-            <strong>{Math.round(settings.miniNote.opacity * 100)}%</strong>
-          </div>
-          <input
-            class="setting-slider"
-            type="range"
-            min="35"
-            max="100"
-            step="5"
-            value={Math.round(settings.miniNote.opacity * 100)}
-            aria-label={text.miniOpacity}
-            oninput={(event) => setMiniOpacity(event.currentTarget.value)}
-          />
-          <div class="setting-label mini-background-heading">{text.miniBackground}</div>
-          <div class="mini-color-presets" aria-label={text.miniBackground}>
+          <div class="settings-mini-controls">
+          <label class="setting-choice mini-opacity-row">
+            <span class="setting-label">{text.miniOpacity}</span>
+            <span class="settings-opacity-value">
+              <input
+                class="setting-slider"
+                type="range"
+                min="35"
+                max="100"
+                step="5"
+                value={Math.round(settings.miniNote.opacity * 100)}
+                aria-label={text.miniOpacity}
+                oninput={(event) => setMiniOpacity(event.currentTarget.value)}
+              />
+              <strong>{Math.round(settings.miniNote.opacity * 100)}%</strong>
+            </span>
+          </label>
+          <div class="setting-choice">
+          <span class="setting-label">{text.miniBackground}</span>
+          <div class="mini-color-presets" role="group" aria-label={text.miniBackground}>
             {#each MINI_BACKGROUND_PRESETS as color}
               <button
                 class:active={settings.miniNote.backgroundColor === color}
@@ -305,6 +396,20 @@
               aria-expanded={miniColorPickerOpen}
               onclick={() => (miniColorPickerOpen = !miniColorPickerOpen)}
             ></button>
+          </div>
+          </div>
+          </div>
+          <div class="settings-mini-preview" role="img" aria-label={text.settingsMiniPreview}
+            style:--mini-preview-color={settings.miniNote.backgroundColor}
+            style:--mini-preview-opacity={settings.miniNote.opacity}>
+            <div class="settings-preview-note" aria-hidden="true">
+              <div class="settings-preview-note-head"><span></span><Pencil size={12}/><Pin size={12}/><X size={13}/></div>
+              <div class="settings-preview-note-body">
+                <strong>{text.settingsMiniPreview}</strong>
+                <span><SquareCheck size={14}/>{text.previewCompletedTask}</span>
+                <span><Square size={14}/>{text.previewPendingTask}</span>
+              </div>
+            </div>
           </div>
           {#if miniColorPickerOpen}
             <div class="mini-color-popover" role="dialog" aria-label={text.miniCustomColor}>
@@ -357,22 +462,22 @@
             </div>
           {/if}
         </section>
-      {:else}
+      {:else if activeTab === 'quickNotes'}
         <section class="settings-section">
           <div class="settings-section-heading">
             <h3>{text.settingsQuickNotesSection}</h3>
           </div>
-          <div class="setting-field">
-            <div class="setting-label">{text.quickNotesFolder}</div>
+          <div class="setting-row setting-row-control">
+            <span>{text.quickNotesFolder}</span>
             <div class="setting-path-row">
               <span class="setting-path" title={quickNotesFolderLabel}>{quickNotesFolderLabel}</span>
-              <button class="icon-button text-button" title={text.chooseQuickNotesFolder} onclick={chooseQuickNotesFolder}>
+              <button class="icon-button text-button" title={text.chooseQuickNotesFolder} aria-label={text.chooseQuickNotesFolder} onclick={chooseQuickNotesFolder}>
                 <FolderOpen size={14} />
               </button>
             </div>
           </div>
-          <div class="setting-field">
-            <div class="setting-label">{text.quickNotesHotkey}</div>
+          <label class="setting-row setting-row-control">
+            <span>{text.quickNotesHotkey}</span>
             <input
               class="hotkey-capture"
               value={hotkeyDraft}
@@ -383,38 +488,22 @@
               onkeydown={handleHotkeyKeydown}
               onblur={() => (capturingHotkey = false)}
             />
-          </div>
-          <label class="setting-row setting-row-toggle">
-            <span>{text.sendImagesToAi}</span>
-            <input
-              type="checkbox"
-              checked={settings.quickNotes.ai.sendImages}
-              onchange={(event) => updateAi({ sendImages: event.currentTarget.checked })}
-            />
           </label>
-          <label class="setting-row setting-row-control">
-            <span>{text.maxImageBytes}</span>
-            <input
-              class="setting-number"
-              type="number"
-              min="1"
-              max="50"
-              value={Math.round(settings.quickNotes.ai.maxImageBytes / (1024 * 1024))}
-              oninput={(event) => {
-                const parsed = Number(event.currentTarget.value);
-                if (Number.isFinite(parsed) && parsed > 0) {
-                  updateAi({ maxImageBytes: Math.round(parsed * 1024 * 1024) });
-                }
-              }}
-            />
-          </label>
-          <p class="setting-note">{text.maxImageBytesHint}</p>
         </section>
 
+      {:else}
         <section class="settings-section">
           <div class="settings-section-heading">
             <h3>{text.settingsAiSection}</h3>
           </div>
+          <label class="setting-row setting-row-control">
+            <span>{text.aiProvider}</span>
+            <select aria-label={text.aiProvider} value={settings.quickNotes.ai.provider} onchange={(event) => changeProvider(event.currentTarget.value as AiProvider)}>
+              <option value="opencode-go">OpenCode Go</option>
+              <option value="compatible">{text.aiCompatible}</option>
+            </select>
+          </label>
+          {#if !useGo}
           <label class="setting-row setting-row-control">
             <span>{text.aiBaseUrl}</span>
             <input
@@ -425,16 +514,18 @@
               oninput={(event) => updateAi({ baseUrl: event.currentTarget.value })}
             />
           </label>
+          {/if}
           <label class="setting-row setting-row-control">
             <span>{text.aiApiKey}</span>
             <span class="setting-key-row">
               <input
                 class="setting-text"
                 type={showApiKey ? 'text' : 'password'}
-                value={settings.quickNotes.ai.apiKey}
+                value={useGo ? settings.quickNotes.ai.goApiKey : settings.quickNotes.ai.apiKey}
+                placeholder={useGo ? text.aiGoKeyPlaceholder : undefined}
                 spellcheck="false"
                 autocomplete="off"
-                oninput={(event) => updateAi({ apiKey: event.currentTarget.value })}
+                oninput={(event) => changeApiKey(event.currentTarget.value)}
               />
               <button class="icon-button" title={showApiKey ? text.hideKey : text.showKey} onclick={() => (showApiKey = !showApiKey)}>
                 {#if showApiKey}
@@ -443,13 +534,31 @@
                   <Eye size={13} />
                 {/if}
               </button>
-              <button class="icon-button" title={text.clearKey} onclick={() => updateAi({ apiKey: '' })}>
+              <button class="icon-button" title={text.clearKey} onclick={() => changeApiKey('')}>
                 <Trash2 size={13} />
               </button>
             </span>
           </label>
           <label class="setting-row setting-row-control">
             <span>{text.aiModel}</span>
+            {#if useGo}
+            <select aria-label={text.aiModel} value={settings.quickNotes.ai.goModel} onchange={(event) => updateAi({ goModel: event.currentTarget.value })}>
+              <option value="">{text.aiGoAutomatic}</option>
+              {#if settings.quickNotes.ai.goModel && !goModels?.some(model => model.id === settings.quickNotes.ai.goModel)}
+                <option value={settings.quickNotes.ai.goModel} disabled>{settings.quickNotes.ai.goModel}</option>
+              {/if}
+              {#if freeGoModels.length}
+                <optgroup label={text.aiFreeModels}>
+                  {#each freeGoModels as model (model.id)}<option value={model.id}>{model.name}</option>{/each}
+                </optgroup>
+              {/if}
+              {#if paidGoModels.length}
+                <optgroup label={text.aiPaidModels}>
+                  {#each paidGoModels as model (model.id)}<option value={model.id}>{model.name}</option>{/each}
+                </optgroup>
+              {/if}
+            </select>
+            {:else}
             <input
               class="setting-text"
               type="text"
@@ -457,75 +566,116 @@
               spellcheck="false"
               oninput={(event) => updateAi({ model: event.currentTarget.value })}
             />
+            {/if}
           </label>
-          <div class="setting-actions-row">
-            <button class="setting-command setting-command-inline" onclick={runTestConnection} disabled={testing}>
+          {#if useGo && selectedGoModel}
+            <p class="setting-note">{selectedGoModel.name} · {selectedGoModel.reasoningEffort
+              ? text.aiHighestReasoning + ' (' + selectedGoModel.reasoningEffort + ')'
+              : text.aiDefaultReasoning}</p>
+          {/if}
+          <div class="settings-model-actions">
+            <button class="setting-command setting-command-inline" onclick={useGo ? loadGoModels : runTestConnection} disabled={testing}>
               {#if testing}
                 <RefreshCw size={14} class="spin" />
               {:else}
                 <Sparkles size={14} />
               {/if}
-              <span>{testing ? text.testingConnection : text.testConnection}</span>
+              <span>{useGo ? (testing ? text.aiLoadingModels : text.aiFetchModels) : (testing ? text.testingConnection : text.testConnection)}</span>
             </button>
-            <button class="setting-command setting-command-inline" onclick={() => void openExternalUrl(OFFICIAL_USAGE_URL)}>
-              <ExternalLink size={14} />
-              <span>{text.openOfficialUsage}</span>
-            </button>
+            {#if testResult}
+              <p class:test-ok={testResult.ok} class:test-fail={!testResult.ok} class="setting-result" aria-live="polite">
+                {#if testResult.ok}<Check size={13} aria-hidden="true" />{/if}
+                {testResult.ok ? text.testOk + ' · ' + (testResult.latencyMs ?? '-') + ' ms' : testResult.error || text.testFail}
+              </p>
+            {/if}
           </div>
-          {#if testResult}
-            <p class:test-ok={testResult.ok} class:test-fail={!testResult.ok} class="setting-result">
-              {testResult.ok ? text.testOk + ' · ' + text.testLatency + ' ' + (testResult.latencyMs ?? '-') + 'ms' : text.testFail + ': ' + (testResult.error ?? '-')}
-            </p>
+          {#if useGo && goModels !== null && freeGoModels.length === 0 && !settings.quickNotes.ai.goModel}
+            <p class="setting-note">{text.aiNoFreeModels}</p>
           {/if}
-          <div class="setting-field usage-field">
-            <div class="usage-heading">
-              <div class="setting-label">{text.monthlyUsage}</div>
+        </section>
+
+        <section class="settings-section">
+          <div class="settings-section-heading usage-heading">
+            <h3>{useGo ? text.aiLocalUsage : text.monthlyUsage}</h3>
+            <div class="settings-usage-actions">
               <button class="icon-button text-button usage-refresh" title={text.refreshUsage} onclick={loadUsage}>
                 <RefreshCw size={13} />
                 <span>{text.refreshUsage}</span>
               </button>
+              <button class="icon-button text-button settings-usage-link" title={text.openOfficialUsage}
+                onclick={() => void openExternalUrl(useGo ? OPENCODE_GO_USAGE_URL : OFFICIAL_USAGE_URL)}>
+                <ExternalLink size={13} />{text.aiOfficialUsage}
+              </button>
             </div>
-            {#if usageError}
-              <p class="setting-note">{text.usageUnavailable}</p>
-            {:else if usage}
-              <div class="usage-grid">
-                <span>{text.usageCalls}</span><strong>{usage.calls}</strong>
-                <span>{text.usageInputTokens}</span><strong>{usage.promptTokens}</strong>
-                <span>{text.usageOutputTokens}</span><strong>{usage.completionTokens}</strong>
-                <span>{text.usageEstimatedCost}</span><strong>{usage.estimatedCost.toFixed(4)}</strong>
-              </div>
-            {:else}
-              <p class="setting-note">…</p>
-            {/if}
           </div>
+          {#if usageError}
+            <p class="setting-note">{text.usageUnavailable}</p>
+          {:else if usage}
+            <div class="settings-usage-grid">
+              <div><span>{text.usageCalls}</span><strong>{usage.calls}</strong></div>
+              <div><span>{text.usageInputTokens}</span><strong>{usage.promptTokens}</strong></div>
+              <div><span>{text.usageOutputTokens}</span><strong>{usage.completionTokens}</strong></div>
+              {#if !useGo}
+                <div><span>{text.usageEstimatedCost}</span><strong>{usage.estimatedCost.toFixed(4)}</strong></div>
+              {/if}
+            </div>
+          {:else}
+            <p class="setting-note">…</p>
+          {/if}
+        </section>
+
+        <section class="settings-section">
+          <div class="settings-section-heading"><h3>{text.aiImageSettings}</h3></div>
+          <label class="setting-row setting-row-toggle">
+            <span>{text.sendImagesToAi}</span>
+            <input
+              type="checkbox"
+              checked={settings.quickNotes.ai.sendImages}
+              onchange={(event) => updateAi({ sendImages: event.currentTarget.checked })}
+            />
+          </label>
+          <label class="setting-row setting-row-control settings-image-limit">
+            <span>{text.maxImageBytes}</span>
+            <input
+              class="setting-number"
+              type="number"
+              min="1"
+              max="50"
+              value={Math.round(settings.quickNotes.ai.maxImageBytes / (1024 * 1024))}
+              oninput={(event) => {
+                const parsed = Number(event.currentTarget.value);
+                if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 50) {
+                  updateAi({ maxImageBytes: Math.round(parsed * 1024 * 1024) });
+                }
+              }}
+            />
+          </label>
+          <p class="setting-note">{text.maxImageBytesHint}</p>
         </section>
 
         <section class="settings-section">
           <div class="settings-section-heading">
             <h3>{text.settingsPromptSection}</h3>
           </div>
-          <div class="setting-field">
-            <div class="setting-label">{text.polishPrompt}</div>
-            <textarea
-              class="prompt-editor"
-              rows="6"
-              value={settings.quickNotes.ai.polishPrompt}
-              spellcheck="false"
-              oninput={(event) => updateAi({ polishPrompt: event.currentTarget.value })}
-            ></textarea>
-          </div>
-          <div class="setting-field">
-            <div class="setting-label">{text.summaryPrompt}</div>
-            <textarea
-              class="prompt-editor"
-              rows="6"
-              value={settings.quickNotes.ai.summaryPrompt}
-              spellcheck="false"
-              oninput={(event) => updateAi({ summaryPrompt: event.currentTarget.value })}
-            ></textarea>
-          </div>
+          <p class="setting-note">{text.quickNotesAiPromptFormatHint}</p>
+          {#each (['polishPrompt', 'summaryPrompt'] as const) as prompt}
+            <div class="setting-field settings-prompt-field">
+              <div class="settings-prompt-heading">
+                <label class="setting-label" for={'settings-' + prompt}>{text[prompt]}</label>
+                <button type="button" class="settings-prompt-toggle" aria-expanded={expandedPrompt === prompt}
+                  aria-controls={'settings-' + prompt} onclick={() => (expandedPrompt = expandedPrompt === prompt ? null : prompt)}>
+                  {#if expandedPrompt === prompt}<ChevronUp size={14} />{:else}<ChevronDown size={14} />{/if}
+                  {expandedPrompt === prompt ? text.collapsePrompt : text.expandPrompt}
+                </button>
+              </div>
+              <textarea id={'settings-' + prompt} class="prompt-editor" class:expanded={expandedPrompt === prompt}
+                rows="5" value={settings.quickNotes.ai[prompt]} spellcheck="false"
+                oninput={(event) => updateAi({ [prompt]: event.currentTarget.value })}></textarea>
+            </div>
+          {/each}
         </section>
 
+        {#if !useGo}
         <section class="settings-section">
           <div class="settings-section-heading">
             <h3>{text.settingsPricingSection}</h3>
@@ -580,7 +730,11 @@
             />
           </label>
         </section>
+        {/if}
       {/if}
+      </div>
+      {/key}
+      </div>
     </div>
-  </div>
-</aside>
+  {/if}
+</main>

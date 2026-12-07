@@ -1,3 +1,5 @@
+import { markdownLanguage } from '@codemirror/lang-markdown';
+import { Text } from '@codemirror/state';
 import type { JSONContent } from '@tiptap/core';
 
 export type SourceLineAnchor = {
@@ -130,15 +132,15 @@ function withoutCodeAdjacentEmptyParagraphs(content: JSONContent[]): JSONContent
   });
 }
 
-function normalizeNode(node: JSONContent): JSONContent {
+function normalizeNode(node: JSONContent, preserveLiteralCode: boolean): JSONContent {
   const normalized: JSONContent = {
     ...node,
     attrs: node.attrs ? { ...node.attrs } : node.attrs,
     marks: node.marks ? [...node.marks] : node.marks,
-    content: node.content?.map(normalizeNode),
+    content: node.content?.map((child) => normalizeNode(child, preserveLiteralCode)),
   };
 
-  if (normalized.type === 'codeBlock') {
+  if (normalized.type === 'codeBlock' && !preserveLiteralCode) {
     const fenced = unwrapFencedCode(nodeText(normalized));
     if (fenced) {
       normalized.attrs = {
@@ -156,8 +158,8 @@ function normalizeNode(node: JSONContent): JSONContent {
   return normalized;
 }
 
-export function normalizeMarkdownDocumentForRichEditor(doc: JSONContent): JSONContent {
-  return normalizeNode(doc);
+export function normalizeMarkdownDocumentForRichEditor(doc: JSONContent, preserveLiteralCode = false): JSONContent {
+  return normalizeNode(doc, preserveLiteralCode);
 }
 
 function normalizeEscapedInlineMarkdownSegment(text: string): string {
@@ -195,8 +197,12 @@ function normalizeEscapedInlineMarkdownLine(line: string): string {
   return output;
 }
 
-export function normalizeEscapedInlineMarkdown(markdown: string): string {
+export function normalizeEscapedInlineMarkdown(markdown: string, preserveLiteralCode = false): string {
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  if (preserveLiteralCode) {
+    const code = fencedCodeLines(lines, true);
+    return lines.map((line, index) => code.has(index) ? line : normalizeEscapedInlineMarkdownLine(line)).join('\n');
+  }
   let activeFence: string | null = null;
 
   return lines
@@ -261,11 +267,125 @@ export function stripTopplanIndentComments(markdown: string): { markdown: string
   };
 }
 
+/** Index the source lines occupied by literal code, including fences nested in lists. */
+export function fencedCodeLines(lines: string[], includeIndented = false): Set<number> {
+  const code = new Set<number>();
+  if (lines.length === 0) return code;
+  const doc = Text.of(lines);
+  markdownLanguage.parser.parse(doc.toString()).iterate({ enter({name, from, to}) {
+    if (name !== 'FencedCode' && !(includeIndented && name === 'CodeBlock')) return;
+    const end = doc.lineAt(to).number;
+    for (let line = doc.lineAt(from).number; line <= end; line += 1) code.add(line - 1);
+    return false;
+  } });
+  return code;
+}
+
+type QuickNoteTaskMarker = { from: number; to: number; checked: boolean; rank: string };
+
+export function quickNoteTaskMarkers(markdown: string, includeEscaped = true): QuickNoteTaskMarker[] {
+  const tasks: QuickNoteTaskMarker[] = [];
+  markdownLanguage.parser.parse(markdown).iterate({ enter(node) {
+    if (node.name !== 'ListMark') return;
+    const lineEnd = markdown.indexOf('\n', node.to);
+    const firstLine = markdown.slice(node.to, lineEnd < 0 ? markdown.length : lineEnd);
+    const marker = firstLine.match(/^([ \t]+)(?:\[([ xX])\]|\\\[([ xX])\\\])(?=[ \t]|$)/);
+    if (!marker || (!includeEscaped && marker[3] !== undefined)) return;
+    const from = node.to + marker[1].length;
+    const firstBlock = node.node.nextSibling;
+    if (firstBlock?.from !== from || (firstBlock.name !== 'Task' && firstBlock.name !== 'Paragraph')) return;
+    const listMark = markdown.slice(node.from, node.to);
+    tasks.push({
+      from,
+      to: node.to + marker[0].length,
+      checked: (marker[2] ?? marker[3]) !== ' ',
+      rank: /^\d/.test(listMark) ? `${listMark} ` : '',
+    });
+  } });
+  return tasks;
+}
+
+export function parseQuickNoteMarkdown(
+  markdown: string,
+  parse: (source: string) => JSONContent,
+  tasks = quickNoteTaskMarkers(markdown),
+): JSONContent {
+  // Let the ordinary list parser keep each item's continuation blocks and mixed siblings.
+  // Substitute the checkbox markers just for parsing, then restore them as task nodes.
+  let placeholder = '\uE000';
+  while (markdown.includes(placeholder)) placeholder += '\uE000';
+  let source = '';
+  let offset = 0;
+  tasks.forEach((task, index) => {
+    source += `${markdown.slice(offset, task.from)}${placeholder}${index}${placeholder}`;
+    offset = task.to;
+  });
+  source += markdown.slice(offset);
+  // Tiptap's task tokenizer also matches indented literal code. Shield that syntax
+  // for the parse and restore it in the resulting text nodes.
+  const literalBracket = `${placeholder}[${placeholder}`;
+  const lines = source.split('\n');
+  if (/[-+*][ \t]+\[[ xX]\](?:[ \t]|$)/m.test(source)) {
+    const code = fencedCodeLines(lines, true);
+    source = lines.map((line, index) => code.has(index)
+      ? line.replace(/([-+*][ \t]+)\[(?=[ xX]\](?:[ \t]|$))/g, `$1${literalBracket}`)
+      : line).join('\n');
+  }
+
+  const taskPrefix = new RegExp(`^${placeholder}(\\d+)${placeholder}[ \\t]*`);
+  function restore(node: JSONContent): JSONContent[] {
+    if (node.text?.includes(literalBracket)) node.text = node.text.replaceAll(literalBracket, '[');
+    if (!node.content) return [node];
+    node.content = node.content.flatMap(restore);
+    if (node.type !== 'bulletList' && node.type !== 'orderedList') return [node];
+
+    const lists: JSONContent[] = [];
+    let items: JSONContent[] = [];
+    node.content.forEach((item, index) => {
+      const paragraph = item.content?.[0];
+      const first = paragraph?.content?.[0];
+      // The schema requires a leading paragraph even when Markdown starts the item with a block.
+      if (paragraph?.type !== 'paragraph') {
+        item.content = [{ type: 'paragraph' }, ...(item.content ?? [])];
+      }
+      let type = node.type;
+      if (paragraph?.type === 'paragraph' && first?.text) {
+        const prefix = first.text.match(taskPrefix);
+        const task = prefix ? tasks[Number(prefix[1])] : undefined;
+        if (task && prefix) {
+          const text = task.rank + first.text.slice(prefix[0].length);
+          if (text) first.text = text;
+          else paragraph.content?.shift();
+          type = 'taskList';
+          item = { ...item, type: 'taskItem', attrs: { checked: task.checked } };
+        }
+      }
+      if (lists.at(-1)?.type !== type) {
+        items = [];
+        const list = type === 'taskList' ? { type, content: items } : { ...node, content: items };
+        if (type === 'orderedList') {
+          list.attrs = { ...node.attrs, start: Number(node.attrs?.start ?? 1) + index };
+        }
+        lists.push(list);
+      }
+      items.push(item);
+    });
+    return lists;
+  }
+
+  return restore(parse(source))[0];
+}
+
 function hierarchicalTaskLines(markdown: string): HierarchicalTaskLine[] {
   const tasks: HierarchicalTaskLine[] = [];
   const ancestors: number[] = [];
 
+  const fenced = fencedCodeLines(markdown.replace(/\r\n?/g, '\n').split('\n'), true);
   for (const line of topplanVisualIndentLines(markdown)) {
+    if (fenced.has(line.sourceLineIndex)) {
+      ancestors.length = 0;
+      continue;
+    }
     const task = line.text.match(/^(\s*)[-*+]\s+\[([ xX])\](?:\s+|$)/);
     if (!task) {
       continue;
@@ -305,54 +425,27 @@ function setTaskDescendantsChecked(lines: string[], tasks: HierarchicalTaskLine[
   }
 }
 
-export function synchronizeTaskHierarchy(previousMarkdown: string, nextMarkdown: string): string {
-  const previousTasks = new Map(hierarchicalTaskLines(previousMarkdown).map((task) => [task.sourceLineIndex, task]));
-  const tasks = hierarchicalTaskLines(nextMarkdown);
-  if (tasks.length === 0) {
-    return nextMarkdown;
-  }
-
-  const lines = nextMarkdown.replace(/\r\n?/g, '\n').split('\n');
-  const explicitlyChanged = new Set<number>();
-
-  tasks.forEach((task, taskIndex) => {
-    const previous = previousTasks.get(task.sourceLineIndex);
-    if (previous && previous.checked !== task.checked) {
-      explicitlyChanged.add(taskIndex);
-    }
-  });
-
-  for (const taskIndex of explicitlyChanged) {
-    if (tasks[taskIndex].childIndexes.length > 0) {
-      setTaskDescendantsChecked(lines, tasks, taskIndex, tasks[taskIndex].checked);
-    }
-  }
-
-  for (let taskIndex = tasks.length - 1; taskIndex >= 0; taskIndex -= 1) {
-    const task = tasks[taskIndex];
-    if (task.childIndexes.length === 0) {
-      continue;
-    }
-    const allChildrenChecked = task.childIndexes.every((childIndex) => tasks[childIndex].checked);
-    if (task.checked !== allChildrenChecked) {
-      writeTaskChecked(lines, task, allChildrenChecked);
-    }
-  }
-
-  return lines.join('\n');
-}
-
 export function toggleTaskCheckboxAtLine(markdown: string, sourceLineIndex: number): string {
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
   if (sourceLineIndex < 0 || sourceLineIndex >= lines.length || !TASK_LINE.test(lines[sourceLineIndex])) {
     return markdown;
   }
   TASK_LINE.lastIndex = 0;
-  const toggled = lines[sourceLineIndex].replace(TASK_LINE, (_match, start: string, checked: string, end: string) => {
-    return `${start}${checked.toLowerCase() === 'x' ? ' ' : 'x'}${end}`;
-  });
-  lines[sourceLineIndex] = toggled;
-  return synchronizeTaskHierarchy(markdown, lines.join('\n'));
+  const tasks = hierarchicalTaskLines(markdown);
+  const index = tasks.findIndex(task => task.sourceLineIndex === sourceLineIndex);
+  if (index < 0) return markdown;
+  const task = tasks[index];
+  writeTaskChecked(lines, task, !task.checked);
+  setTaskDescendantsChecked(lines, tasks, index, task.checked);
+  let child = index;
+  for (let ancestor = index - 1; ancestor >= 0; ancestor -= 1) {
+    const candidate = tasks[ancestor];
+    if (candidate.childIndexes.includes(child)) {
+      writeTaskChecked(lines, candidate, candidate.childIndexes.every(item => tasks[item].checked));
+      child = ancestor;
+    }
+  }
+  return lines.join(markdown.includes('\r\n') && !/(^|[^\r])\n/.test(markdown) ? '\r\n' : '\n');
 }
 
 export function isBlankishMarkdownLine(line: string): boolean {
@@ -372,7 +465,6 @@ function escapeAccidentalListMarker(line: string): string {
 export function toggleTaskMarkerOnLine(
   markdown: string,
   lineNumber: number,
-  { preserveEmptyParagraph = false }: { preserveEmptyParagraph?: boolean } = {}
 ): string {
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
   const index = Math.min(Math.max(1, lineNumber), Math.max(lines.length, 1)) - 1;
@@ -381,24 +473,18 @@ export function toggleTaskMarkerOnLine(
   const taskMarker = line.match(TASK_MARKER_AT_LINE_START);
   if (taskMarker) {
     const remainingText = line.slice(taskMarker[0].length);
-    if (isBlankishMarkdownLine(remainingText)) {
-      lines[index] = preserveEmptyParagraph ? `${taskMarker[1]}&nbsp;` : taskMarker[1];
-      return lines.join('\n');
-    }
     lines[index] = escapeAccidentalListMarker(`${taskMarker[1]}${remainingText}`);
     return lines.join('\n');
   }
 
-  lines[index] = isBlankishMarkdownLine(line) ? '- [ ] ' : line.replace(/^(\s*)/, '$1- [ ] ');
+  lines[index] = line.replace(/^(\s*)/, '$1- [ ] ');
   return lines.join('\n');
 }
 
-export function normalizeSerializedTaskMarkers(markdown: string): string {
-  return markdown
-    .replace(/\r\n?/g, '\n')
-    .split('\n')
-    .map((line) => line.replace(EMPTY_TASK_ENTITY_LINE, '$1'))
-    .join('\n');
+export function normalizeSerializedTaskMarkers(markdown: string, preserveLiteralCode = false): string {
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  const code = preserveLiteralCode ? fencedCodeLines(lines, true) : undefined;
+  return lines.map((line, index) => code?.has(index) ? line : line.replace(EMPTY_TASK_ENTITY_LINE, '$1')).join('\n');
 }
 
 function fenceMarker(line: string): string | null {

@@ -29,8 +29,18 @@ async function loadFixture(page, value = markdown) {
   await page.goto(TOPPLAN_TEST_URL);
   await page.waitForFunction(() => window.__TOPPLAN_TEST__);
   await page.evaluate(async (nextValue) => window.__TOPPLAN_TEST__.setDocument(nextValue), value);
-  await page.waitForSelector('.rich-editor-host .ProseMirror');
+  await page.waitForSelector('.plan-editor .cm-content');
   await page.waitForTimeout(250);
+}
+
+async function openSettings(page) {
+  const [popup] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.getByRole('button', {name: '设置', exact: true}).click(),
+  ]);
+  await popup.setViewportSize({width: 720, height: 540});
+  await expect(popup.getByRole('heading', {name: '设置', exact: true})).toBeVisible();
+  return popup;
 }
 
 async function snapshot(page) {
@@ -68,13 +78,7 @@ test('task button toggles the clicked marker line, not the line above', async ({
 
 test('task button toggles the clicked source line inside a multi-line rich paragraph', async ({ page }) => {
   await loadFixture(page, ['第一行', '第二行', '第三行'].join('\n'));
-  const before = await snapshot(page);
-  const paragraph = before.debug.blocks.find((block) => block.line === 1);
-  expect(paragraph, JSON.stringify(before, null, 2)).toBeTruthy();
-
-  const lineHeight = (paragraph.bottom - paragraph.top) / 3;
-  await page.mouse.click(paragraph.left + 60, paragraph.top + lineHeight * 2.5);
-  await page.waitForTimeout(80);
+  await page.getByText('第三行', { exact: true }).click();
 
   const selected = await snapshot(page);
   expect(selected.debug.selectedSourceLine).toBe(3);
@@ -93,7 +97,7 @@ test('task button stays on typed text after multiple blank paragraphs', async ({
   ].join('\n');
   await loadFixture(page, listDocument);
 
-  await page.locator('.rich-editor-host .ProseMirror').click();
+  await page.locator('.plan-editor .cm-content').click();
   await page.keyboard.press('Control+End');
   for (let index = 0; index < 4; index += 1) {
     await page.keyboard.press('Enter');
@@ -126,7 +130,7 @@ test('task button accounts for visual-indent metadata before the selected line',
   const before = await snapshot(page);
   const target = before.debug.blocks.find((block) => block.text === '11');
   expect(target, JSON.stringify(before, null, 2)).toBeTruthy();
-  await page.mouse.click(target.left + 20, (target.top + target.bottom) / 2);
+  await page.mouse.click(target.left + 60, (target.top + target.bottom) / 2);
   await page.waitForTimeout(80);
   await clickTaskButton(page);
 
@@ -183,10 +187,10 @@ test('empty task row toggles in place without consuming neighbouring rows', asyn
   await loadFixture(page, emptyTaskDocument);
 
   const before = await snapshot(page);
-  const emptyTaskBlocks = before.debug.blocks.filter((block) => block.text === '' && !block.blank);
+  const emptyTaskBlocks = before.debug.blocks.filter((block) => block.text === '- [ ] ');
   const target = emptyTaskBlocks[1];
   expect(target, JSON.stringify(before, null, 2)).toBeTruthy();
-  await page.mouse.click(target.left + 20, (target.top + target.bottom) / 2);
+  await page.mouse.click(target.left + 60, (target.top + target.bottom) / 2);
   await page.waitForTimeout(80);
 
   for (let index = 0; index < 6; index += 1) {
@@ -196,7 +200,7 @@ test('empty task row toggles in place without consuming neighbouring rows', asyn
     expect(lines).toHaveLength(6);
     expect(lines[1]).toBe('- [ ] 3.');
     expect(lines[2]).toBe('- [ ] ');
-    expect(lines[3]).toBe(index % 2 === 0 ? '&nbsp;' : '- [ ] ');
+    expect(lines[3]).toBe(index % 2 === 0 ? '' : '- [ ] ');
     expect(lines[4]).toBe('- [ ] ');
     expect(lines[5]).toBe('- [ ] 11');
     expect(after.debug.selectedSourceLine).toBe(4);
@@ -276,10 +280,7 @@ test('mini note renders blockquotes without exposing markdown markers', async ({
 
 test('mini note opacity applies to the complete surface including its content', async ({ page }) => {
   await loadFixture(page, ['##### 今日计划', '- [ ] 测试任务'].join('\n'));
-  await page.click('button[title="设置"]');
-  await page.locator('input[type="range"][aria-label="便签透明度"]').fill('40');
-  await expect(page.locator('.mini-opacity-row strong')).toHaveText('40%');
-  await page.click('button[title="关闭设置"]');
+  await page.evaluate(() => window.__TOPPLAN_TEST__.setMiniNoteAppearance({opacity: 0.4}));
 
   await page.click('button[title="便签模式"]');
   const shell = page.locator('.mini-note-shell');
@@ -349,7 +350,7 @@ test('rich editor can uncheck a completed parent task and its children', async (
     '- [x] 已有代码梳理',
   ].join('\n');
   await loadFixture(page, document);
-  await page.locator('.rich-editor-host .ProseMirror input[type="checkbox"]').first().uncheck();
+  await page.locator('.plan-editor .cm-content input[type="checkbox"]').first().uncheck();
 
   await expect.poll(async () => (await snapshot(page)).content.trimEnd()).toBe(
     document.replaceAll('- [x]', '- [ ]').trimEnd(),
@@ -456,71 +457,60 @@ test('titlebar places the maximize control between minimize and hide', async ({ 
     return buttons.map((button) => button.getAttribute('aria-label') ?? button.getAttribute('title'));
   });
 
-  expect(controls[0]).toBe('便签模式');
-  expect(controls[1]).toBe('设置');
+  expect(controls.indexOf('便签模式') + 1).toBe(controls.indexOf('设置'));
   await expect(page.locator('.bottom-bar .settings-toggle')).toHaveCount(0);
   expect(controls.indexOf('最大化/还原')).toBe(controls.indexOf('最小化') + 1);
   expect(controls.indexOf('隐藏窗口')).toBe(controls.indexOf('最大化/还原') + 1);
 });
 
-test('settings extends the same app surface on the right while keeping both tab bars centered', async ({ page }) => {
-  await page.setViewportSize({ width: 740, height: 640 });
+test('settings opens separately with left navigation and a plain parameters area', async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 640 });
   await loadFixture(page);
-  await page.locator('.window-actions .settings-toggle').click();
-  await expect(page.locator('.settings-page.settings-extension')).toBeVisible();
-
-  const layout = await page.evaluate(() => {
-    const app = document.querySelector('.app-shell')?.getBoundingClientRect();
-    const primary = document.querySelector('.primary-surface')?.getBoundingClientRect();
-    const titlebar = document.querySelector('.titlebar')?.getBoundingClientRect();
-    const panel = document.querySelector('.settings-page')?.getBoundingClientRect();
-    const settingsTitle = document.querySelector('.settings-page-title');
-    const tabs = document.querySelector('.settings-tabs')?.getBoundingClientRect();
-    const viewSwitch = document.querySelector('.view-switch')?.getBoundingClientRect();
-    const body = document.querySelector('.settings-page-body');
-    return {
-      appLeft: app?.left ?? 0,
-      appRight: app?.right ?? 0,
-      primaryRight: primary?.right ?? 0,
-      panelLeft: panel?.left ?? 0,
-      panelRight: panel?.right ?? 0,
-      panelWidth: panel?.width ?? 0,
-      primaryWidth: primary?.width ?? 0,
-      panelTop: panel?.top ?? 0,
-      titlebarTop: titlebar?.top ?? 0,
-      titlebarBottom: titlebar?.bottom ?? 0,
-      settingsTitleVisible: Boolean(settingsTitle && getComputedStyle(settingsTitle).display !== 'none'),
-      settingsHeadingCount: document.querySelectorAll('.settings-page-head h2').length,
-      tabsCenter: tabs ? (tabs.left + tabs.right) / 2 : 0,
-      panelCenter: panel ? (panel.left + panel.right) / 2 : 0,
-      viewSwitchCenter: viewSwitch ? (viewSwitch.left + viewSwitch.right) / 2 : 0,
-      titlebarCenter: titlebar ? (titlebar.left + titlebar.right) / 2 : 0,
-      bodyScrollbarColor: body ? getComputedStyle(body).scrollbarColor : '',
-    };
+  const before = await page.locator('.primary-surface').boundingBox();
+  const settings = await openSettings(page);
+  await expect(settings.getByRole('button', {name: '最小化'})).toBeVisible();
+  await expect(page.locator('.primary-surface')).toHaveCount(1);
+  expect(await page.locator('.primary-surface').boundingBox()).toEqual(before);
+  await expect(page.locator('.settings-window')).toHaveCount(0);
+  await expect(settings.locator('.settings-categories button')).toHaveText(['常规与数据', '外观与便签', '随手记', '智能整理']);
+  await expect(settings.locator('.settings-section').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(settings.getByLabel('数据目录', {exact: true})).toBeEditable();
+  await expect(settings.getByRole('button', {name: '应用', exact: true})).toBeDisabled();
+  const fieldSurface = async locator => locator.evaluate(el => {
+    const style = getComputedStyle(el);
+    return [style.borderColor, style.borderRadius, style.backgroundColor, style.boxShadow];
   });
-
-  expect(layout.panelLeft).toBeGreaterThan(layout.appLeft + 1);
-  expect(Math.abs(layout.panelRight - layout.appRight)).toBeLessThanOrEqual(1);
-  expect(Math.abs(layout.primaryRight - layout.panelLeft)).toBeLessThanOrEqual(1);
-  expect(layout.panelRight - layout.panelLeft).toBeLessThan(layout.appRight - layout.appLeft);
-  expect(layout.panelWidth).toBeCloseTo(320, 0);
-  expect(layout.primaryWidth).toBeCloseTo(418, 0);
-  expect(layout.panelTop).toBeCloseTo(layout.titlebarTop, 0);
-  expect(layout.panelTop).toBeLessThan(layout.titlebarBottom);
-  expect(layout.settingsTitleVisible).toBe(true);
-  expect(layout.settingsHeadingCount).toBe(0);
-  expect(Math.abs(layout.tabsCenter - layout.panelCenter)).toBeLessThanOrEqual(2);
-  expect(Math.abs(layout.viewSwitchCenter - layout.titlebarCenter)).toBeLessThanOrEqual(1);
-
-  await page.waitForTimeout(3100);
-  const idleScrollbarColor = await page.locator('.settings-page-body').evaluate((element) => getComputedStyle(element).scrollbarColor);
-  expect(idleScrollbarColor).not.toContain('116, 139, 164');
-
-  await page.locator('.settings-page-body').hover();
-  const hoveredScrollbarColor = await page.locator('.settings-page-body').evaluate((element) => getComputedStyle(element).scrollbarColor);
-  expect(hoveredScrollbarColor).toContain('116, 139, 164');
-  await page.locator('.settings-page-close').click();
-  await expect(page.locator('.settings-page')).toHaveCount(0);
+  const workspaceSurface = await fieldSurface(settings.getByLabel('数据目录', {exact: true}));
+  await settings.getByLabel('数据目录', {exact: true}).fill('D:/Plans');
+  await expect(settings.getByRole('button', {name: '应用', exact: true})).toBeEnabled();
+  await settings.getByLabel('启动后打开', {exact: true}).selectOption('quickNotes');
+  await expect(settings.getByLabel('启动后打开', {exact: true})).toHaveValue('quickNotes');
+  await settings.getByRole('button', {name: '外观与便签', exact: true}).click();
+  await settings.getByRole('slider', {name: '便签透明度'}).fill('40');
+  await expect(settings.locator('.mini-opacity-row strong')).toHaveText('40%');
+  await expect(settings.locator('.settings-mini-preview > div')).toHaveCSS('opacity', '0.4');
+  await settings.getByRole('button', {name: '随手记', exact: true}).click();
+  expect(await fieldSurface(settings.locator('.setting-path-row'))).toEqual(workspaceSurface);
+  expect(await fieldSurface(settings.locator('.hotkey-capture'))).toEqual(workspaceSurface);
+  await settings.getByRole('button', {name: '智能整理', exact: true}).click();
+  await expect(settings.getByLabel('服务', {exact: true})).toHaveValue('opencode-go');
+  await expect(settings.getByLabel('模型', {exact: true}).locator('option').first()).toHaveText('自动选择免费模型');
+  await expect(settings.getByRole('button', {name: '刷新可用模型'})).toBeVisible();
+  await expect(settings.getByRole('heading', {name: 'AI 连接'})).toBeVisible();
+  const prompt = settings.getByLabel('润色提示词', {exact: true});
+  await expect(prompt).toHaveCSS('resize', 'none');
+  for (const field of [settings.getByLabel('服务', {exact: true}), settings.locator('.setting-key-row'), settings.locator('.settings-image-limit input'), prompt]) {
+    expect(await fieldSurface(field)).toEqual(workspaceSurface);
+  }
+  const compactHeight = (await prompt.boundingBox()).height;
+  await settings.getByRole('button', {name: '展开编辑', exact: true}).first().click();
+  await expect.poll(async () => (await prompt.boundingBox()).height).toBeGreaterThan(compactHeight + 50);
+  await Promise.all([
+    settings.waitForEvent('close'),
+    settings.getByRole('button', {name: '关闭设置', exact: true}).click(),
+  ]);
+  await page.getByRole('button', {name: '打开文件列表', exact: true}).click();
+  await expect(page.locator('.file-sidebar')).toBeVisible();
 });
 
 test('single pane does not draw an active divider below the titlebar', async ({ page }) => {
@@ -724,9 +714,9 @@ test('split view leaves sidebar and toolbar controls clickable', async ({ page }
   await page.evaluate(async () => window.__TOPPLAN_TEST__.setSplitDocuments('# 长期计划', '# 今日工作'));
   await page.locator('.app-menu-toggle').click();
 
-  await page.locator('button[title="设置"]').click();
-  await expect(page.locator('.settings-page')).toBeVisible();
-  await page.locator('.settings-page-close').click();
+  const settings = await openSettings(page);
+  await settings.close();
+  if (!(await page.locator('.file-sidebar').isVisible())) await page.locator('.app-menu-toggle').click();
 
   await page.locator('.file-list-item.split-active .file-split-button').click();
   await expect(page.locator('.document-pane')).toHaveCount(1);
@@ -734,10 +724,11 @@ test('split view leaves sidebar and toolbar controls clickable', async ({ page }
 
 test('settings fields stay aligned inside a padded content column', async ({ page }) => {
   await loadFixture(page);
-  await page.locator('button[title="设置"]').click();
-  await page.locator('.settings-tabs button').nth(1).click();
+  const settings = await openSettings(page);
+  await settings.getByRole('button', {name: '智能整理', exact: true}).click();
+  await settings.getByLabel('服务', {exact: true}).selectOption('compatible');
 
-  const layout = await page.evaluate(() => {
+  const layout = await settings.evaluate(() => {
     const body = document.querySelector('.settings-page-body');
     const content = document.querySelector('.settings-content');
     const controls = [...document.querySelectorAll('.setting-row-control > input')].map((input) => input.getBoundingClientRect());
@@ -760,22 +751,23 @@ test('settings fields stay aligned inside a padded content column', async ({ pag
 
 test('quick notes settings keep compact controls and secondary labels out of the editor', async ({ page }) => {
   await loadFixture(page);
-  await page.locator('button[title="设置"]').click();
-  await page.locator('.settings-tabs button').nth(1).click();
+  const settings = await openSettings(page);
+  await settings.getByRole('button', {name: '智能整理', exact: true}).click();
+  await settings.getByLabel('服务', {exact: true}).selectOption('compatible');
 
-  const layout = await page.evaluate(() => {
+  const layout = await settings.evaluate(() => {
     const refresh = document.querySelector('.usage-refresh');
     const prompt = document.querySelector('.prompt-editor');
     const pricingHeading = [...document.querySelectorAll('.settings-section-heading h3')].find((heading) => heading.textContent?.includes('计费参数'));
     const pricingSection = pricingHeading?.closest('.settings-section');
     const pricingLabels = pricingSection ? [...pricingSection.querySelectorAll('.setting-row > span:first-child')].map((label) => label.textContent ?? '') : [];
-    const compactRows = [...document.querySelectorAll('.settings-page .setting-row')].map((row) => row.getBoundingClientRect().height);
+    const compactRows = [...document.querySelectorAll('.settings-window .setting-row')].map((row) => row.getBoundingClientRect().height);
     return {
       refreshText: refresh?.textContent?.trim() ?? '',
       refreshWhiteSpace: refresh ? getComputedStyle(refresh).whiteSpace : '',
       refreshHeight: refresh?.getBoundingClientRect().height ?? 0,
       promptFont: prompt ? getComputedStyle(prompt).fontFamily : '',
-      pageFont: getComputedStyle(document.querySelector('.settings-page') ?? document.body).fontFamily,
+      pageFont: getComputedStyle(document.querySelector('.settings-window') ?? document.body).fontFamily,
       hasVariableHint: [...document.querySelectorAll('.setting-note')].some((note) => note.textContent?.includes('{content}')),
       pricingUnit: pricingHeading?.parentElement?.querySelector('.settings-section-unit')?.textContent?.trim() ?? '',
       pricingLabels,
@@ -821,8 +813,8 @@ test('rich editor resizes images from the bottom-right and persists width metada
   const imageMarkdown = `前面的内容\n\n![](data:image/png;base64,${ONE_PIXEL_PNG}|120)\n\n后面的内容`;
   await loadFixture(page, imageMarkdown);
 
-  const image = page.locator('.rich-editor-host .ProseMirror img:not(.ProseMirror-separator)');
-  const handle = page.locator('.rich-editor-host .ProseMirror [data-resize-handle="bottom-right"]');
+  const image = page.locator('.plan-editor .plan-image img');
+  const handle = page.locator('.plan-editor .cm-content [data-resize-handle="bottom-right"]');
   await expect(image).toHaveCount(1);
   await expect(handle).toHaveCount(1);
   await image.hover();
@@ -869,9 +861,9 @@ test('rich editor drags an image node to a different content position', async ({
   const imageMarkdown = `前面的内容\n\n![](data:image/png;base64,${ONE_PIXEL_PNG}|120)\n\n后面的内容`;
   await loadFixture(page, imageMarkdown);
 
-  const image = page.locator('.rich-editor-host .ProseMirror img:not(.ProseMirror-separator)');
+  const image = page.locator('.plan-editor .plan-image img');
   const imageBox = await image.boundingBox();
-  const target = page.locator('.rich-editor-host .ProseMirror p').last();
+  const target = page.locator('.plan-editor .cm-line').last();
   const targetBox = await target.boundingBox();
   if (!imageBox || !targetBox) {
     throw new Error('Image drag geometry is not measurable.');
@@ -892,54 +884,21 @@ test('rich editor moves an image after a long-press pointer drag', async ({ page
   const imageMarkdown = `前面的内容\n\n![](data:image/png;base64,${ONE_PIXEL_PNG}|120)\n\n后面的内容`;
   await loadFixture(page, imageMarkdown);
 
-  const target = page.locator('.rich-editor-host .ProseMirror p').last();
+  const target = page.locator('.plan-editor .cm-line').last();
   const targetBox = await target.boundingBox();
   if (!targetBox) {
     throw new Error('Image drag target is not measurable.');
   }
 
-  await page.evaluate(() => {
-    const image = document.querySelector('.rich-editor-host .ProseMirror img:not(.ProseMirror-separator)');
-    if (!image) {
-      throw new Error('Image is not rendered.');
-    }
-    image.dispatchEvent(new PointerEvent('pointerdown', {
-      bubbles: true,
-      button: 0,
-      buttons: 1,
-      pointerId: 7,
-      isPrimary: true,
-    }));
-  });
+  const image = await page.locator('.plan-editor .plan-image img').boundingBox();
+  expect(image).toBeTruthy();
+  await page.mouse.move(image.x + image.width / 2, image.y + image.height / 2);
+  await page.mouse.down();
   await page.waitForTimeout(260);
-  await page.evaluate((point) => {
-    document.dispatchEvent(new PointerEvent('pointermove', {
-      bubbles: true,
-      button: 0,
-      buttons: 1,
-      clientX: point.x,
-      clientY: point.y,
-      pointerId: 7,
-      isPrimary: true,
-    }));
-  }, { x: targetBox.x + targetBox.width - 4, y: targetBox.y + targetBox.height / 2 });
-  const dropCaret = page.locator('.image-drop-caret');
-  await expect(dropCaret).toBeVisible();
-  const caretBox = await dropCaret.boundingBox();
-  expect(caretBox?.height ?? 0).toBeGreaterThan(0);
-  await page.evaluate((point) => {
-    document.dispatchEvent(new PointerEvent('pointerup', {
-      bubbles: true,
-      button: 0,
-      buttons: 0,
-      clientX: point.x,
-      clientY: point.y,
-      pointerId: 7,
-      isPrimary: true,
-    }));
-  }, { x: targetBox.x + targetBox.width - 4, y: targetBox.y + targetBox.height / 2 });
-  await page.waitForTimeout(180);
-
+  await page.mouse.move(targetBox.x + targetBox.width - 4, targetBox.y + targetBox.height / 2 + 1);
+  await expect(page.locator('.image-drop-caret')).toBeVisible();
+  await page.mouse.up();
+  await expect(page.locator('.image-drop-caret')).toHaveCount(0);
   const saved = await snapshot(page);
   expect(saved.content.indexOf('后面的内容')).toBeLessThan(saved.content.indexOf('![](data:image/png'));
 });
@@ -953,8 +912,8 @@ test('rich editor keeps resized images left aligned and inline with neighboring 
   await loadFixture(page, imageMarkdown);
 
   const layout = await page.evaluate(() => {
-    const paragraphs = [...document.querySelectorAll('.rich-editor-host .ProseMirror p')];
-    const images = [...document.querySelectorAll('.rich-editor-host .ProseMirror img:not(.ProseMirror-separator)')];
+    const paragraphs = [...document.querySelectorAll('.plan-editor .cm-line')].filter(line => line.querySelector('.plan-image'));
+    const images = [...document.querySelectorAll('.plan-editor .plan-image img')];
     const firstParagraph = paragraphs[0];
     const secondParagraph = paragraphs[1];
     const firstImage = images[0];

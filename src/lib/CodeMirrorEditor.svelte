@@ -1,421 +1,428 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
-  import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands';
-  import { markdown } from '@codemirror/lang-markdown';
-  import { bracketMatching, defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
-  import { EditorState, Transaction } from '@codemirror/state';
-  import {
-    drawSelection,
-    dropCursor,
-    EditorView,
-    highlightActiveLine,
-    highlightActiveLineGutter,
-    keymap,
-    lineNumbers,
-  } from '@codemirror/view';
-  import { toggleTaskMarkerOnLine } from './markdownView';
+  import { onMount, tick } from 'svelte';
+  import { defaultKeymap, history, historyKeymap, isolateHistory, undo } from '@codemirror/commands';
+  import { markdown, markdownLanguage, insertNewlineContinueMarkupCommand } from '@codemirror/lang-markdown';
+  import { ensureSyntaxTree, foldGutter, syntaxTree } from '@codemirror/language';
+  import { Compartment, EditorState, Transaction, type ChangeSpec } from '@codemirror/state';
+  import { drawSelection, EditorView, keymap, lineNumbers, type ViewUpdate } from '@codemirror/view';
+  import { Pencil, Plus, X } from '@lucide/svelte';
+  import { isTopplanIndentComment, toggleTaskMarkerOnLine } from './markdownView';
+  import { planBlock, planChapters, planFormatting, type Chapter } from './planMarkdown';
+  import RichMarkdownEditor from './RichMarkdownEditor.svelte';
+  import type { ImageReference } from '../types';
 
   export let value = '';
-  export let editable = true;
   export let activeFilePath: string | null = null;
   export let zoom = 1;
+  export let sourceMode = false;
+  export let reading: 'paper' | 'list' = 'paper';
+  export let outline = false;
+  export let proof = false;
+  export let images: ImageReference[] = [];
+  export let text: Record<string, string>;
   export let onChange: (value: string) => void = () => {};
-  export let onReady: () => void = () => {};
-
-  const SOURCE_INDENT = '  ';
-
-  type CursorAnchor = {
-    line: number;
-    yOffset: number;
-  };
+  export let onFocus: () => void = () => {};
+  export let onLine: (line: number) => void = () => {};
+  export let onCloseOutline: () => void = () => {};
+  export let onCloseProof: () => void = () => {};
+  export let onSource: () => void = () => {};
 
   let host: HTMLDivElement;
-  let view: EditorView | null = null;
-  let currentStateKey = stateKey(activeFilePath);
-  let hasExplicitCursorAnchor = false;
-  let lastCursorAnchor: CursorAnchor | null = null;
-  let preserveCursorAnchorUntil = 0;
-  let pendingScrollTimers: number[] = [];
-  const statesByFile = new Map<string, EditorState>();
+  let view: EditorView | undefined;
+  let lastSourceMode = sourceMode;
+  let lastReadingStyle = reading;
+  let modeMotion: Animation | undefined;
+  let insertionMotion: Animation | undefined;
+  let documentPath = activeFilePath;
+  let lineEnding = '\n';
+  let byteOrderMark = '';
+  let rawDocument = '';
+  let currentLine = 1;
+  let chapterDialog: HTMLDialogElement;
+  let chapterDraft = '';
+  let chapterLevel = 2;
+  let placement: 'at' | 'before' | 'end' = 'before';
+  let chapterForm: { chapter?: Chapter; line: number; before: number; body: string | null } | null = null;
+  let currentChapter: Chapter | undefined;
+  let chapters: Chapter[] = [];
+  let outlineDoc: EditorState['doc'] | undefined;
+  let outlineTree: ReturnType<typeof syntaxTree> | undefined;
+  let excerpt = { from: 1, to: 1, start: 1, source: '', lines: [] as string[] };
+  const display = new Compartment();
+  const imageBookmarks = new Set<{from: number; to: number}>();
+  const states = new Map<string | null, EditorState>();
+  const continueList = insertNewlineContinueMarkupCommand({ nonTightLists: false });
 
-  function stateKey(path: string | null): string {
-    return path ?? '__topplan_active_document__';
-  }
-
-  function handleEditorScroll(): void {
-    view?.requestMeasure();
-    if (Date.now() > preserveCursorAnchorUntil) {
-      hasExplicitCursorAnchor = false;
-      lastCursorAnchor = null;
-    }
-  }
-
-  function scrollContainer(): HTMLElement | null {
-    return host?.closest('.document-surface') as HTMLElement | null;
-  }
-
-  const baseTheme = EditorView.theme({
-    '&': {
-      height: '100%',
-      fontSize: 'calc(15px * var(--editor-zoom, 1))',
-      background: 'transparent',
-      color: 'var(--ink)',
-      overflow: 'hidden',
-    },
-    '.cm-scroller': {
-      fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, "Microsoft YaHei UI", monospace',
-      lineHeight: '1.68',
-    },
-    '.cm-gutters': {
-      background: 'transparent',
-      color: 'var(--muted)',
-      border: 'none',
-    },
-    '.cm-activeLineGutter': {
-      background: 'color-mix(in srgb, var(--accent) 7%, transparent)',
-      color: 'var(--ink)',
-    },
-    '.cm-activeLine': {
-      background: 'color-mix(in srgb, var(--accent) 6%, transparent)',
-    },
-    '.cm-cursor': {
-      borderLeftColor: 'var(--accent)',
-    },
-    '.cm-selectionBackground': {
-      background: 'var(--selection) !important',
-    },
-    '.cm-content': {
-      padding: '20px 24px 48px 12px',
-    },
-    '.cm-line': {
-      padding: '0 5px',
-    },
-    '.cm-lineNumbers .cm-gutterElement': {
-      padding: '0 10px 0 8px',
-    },
-  });
-
-  function buildExtensions() {
+  function appearance(source: boolean, style: typeof reading, showProof: boolean, refs: ImageReference[], path: string | null) {
     return [
-      lineNumbers(),
-      highlightActiveLineGutter(),
-      history(),
-      drawSelection(),
-      dropCursor(),
-      bracketMatching(),
-      markdown(),
-      EditorView.lineWrapping,
-      syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-      highlightActiveLine(),
-      EditorView.editable.of(editable),
-      keymap.of([{ key: 'Tab', preventDefault: true, run: indentCurrentSourceLine }, ...defaultKeymap, ...historyKeymap]),
-      EditorView.updateListener.of((update) => {
-        if ((update.selectionSet || update.docChanged) && update.view.hasFocus) {
-          rememberCursorAnchor();
-        }
-        if (update.docChanged) {
-          onChange(update.state.doc.toString());
-        }
-      }),
-      EditorView.domEventHandlers({
-        pointerdown() {
-          hasExplicitCursorAnchor = true;
-        },
-        pointerup() {
-          hasExplicitCursorAnchor = true;
-          requestAnimationFrame(rememberCursorAnchor);
-        },
-        keydown(event) {
-          if (event.key === 'PageDown' || event.key === 'PageUp') {
-            hasExplicitCursorAnchor = false;
-            lastCursorAnchor = null;
-          }
-        },
-        wheel() {
-          hasExplicitCursorAnchor = false;
-          lastCursorAnchor = null;
-        },
-      }),
-      baseTheme,
+      source ? [lineNumbers(), foldGutter()] : [],
+      planFormatting({ reading: source ? null : style, proof: showProof, images: refs, path }),
     ];
   }
 
-  function buildState(doc: string): EditorState {
-    return EditorState.create({
-      doc,
-      extensions: buildExtensions(),
-    });
+  function stateFor(doc: string) {
+    return EditorState.create({ doc, extensions: [
+      markdown({ base: markdownLanguage, addKeymap: false }),
+      history(), drawSelection(), EditorView.lineWrapping,
+      EditorView.contentAttributes.of({ spellcheck: 'false', 'aria-label': 'Markdown' }),
+      keymap.of([
+        { key: 'Enter', run(editor) {
+          if (sourceMode) return false;
+          const { state } = editor;
+          const line = state.doc.lineAt(state.selection.main.head);
+          if (!/^\s*(?:>\s*)*(?:[-*+]|\d+[.)])(?:\s|$)/.test(line.text)) return false;
+          const block = planBlock(state, state.selection.main.head);
+          return block.name === 'ListItem' && continueList(editor);
+        } },
+        { key: 'Tab', run: () => indent(2) },
+        { key: 'Shift-Tab', run: () => indent(-2) },
+        { key: 'Backspace', run(editor) {
+          if (sourceMode || !editor.state.selection.main.empty) return false;
+          const line = editor.state.doc.lineAt(editor.state.selection.main.head);
+          if (editor.state.selection.main.head !== line.from || line.number < 2) return false;
+          const previous = editor.state.doc.line(line.number - 1);
+          return isTopplanIndentComment(previous.text) && indent(-2);
+        } },
+        ...historyKeymap, ...defaultKeymap,
+      ]),
+      display.of(appearance(sourceMode, reading, proof, images, activeFilePath)),
+      EditorView.domEventHandlers({ focus: () => { onFocus(); } }),
+      EditorView.updateListener.of(update => {
+        if (update.docChanged) for (const bookmark of imageBookmarks) {
+          const empty = bookmark.from === bookmark.to;
+          bookmark.from = update.changes.mapPos(bookmark.from, 1);
+          bookmark.to = empty ? bookmark.from : Math.max(bookmark.from, update.changes.mapPos(bookmark.to, -1));
+        }
+        if (update.docChanged && !update.transactions.some(tr => tr.annotation(Transaction.remote))) {
+          rawDocument = editedSource(update);
+          onChange(rawDocument);
+          chapterForm = null;
+        }
+        if (update.docChanged || update.selectionSet || syntaxTree(update.startState) !== syntaxTree(update.state)) refreshTools(update.state);
+      }),
+      EditorView.theme({ '&': {height: '100%'}, '.cm-scroller': {overflow: 'auto'} }),
+    ] });
   }
 
-  function saveCurrentState(): void {
-    if (!view) {
-      return;
-    }
-    statesByFile.set(currentStateKey, view.state);
-  }
-
-  export function insertText(text: string): void {
-    if (!view) {
-      return;
-    }
-    const selection = view.state.selection.main;
-    view.dispatch({
-      changes: { from: selection.from, to: selection.to, insert: text },
-      selection: { anchor: selection.from + text.length },
-      scrollIntoView: true,
-    });
-    view.focus();
-  }
-
-  function indentCurrentSourceLine(): boolean {
-    if (!view || !editable) {
-      return false;
-    }
-    const selection = view.state.selection.main;
-    const line = view.state.doc.lineAt(selection.head);
-    view.dispatch({
-      changes: { from: line.from, insert: SOURCE_INDENT },
-      selection: {
-        anchor: selection.anchor + SOURCE_INDENT.length,
-        head: selection.head + SOURCE_INDENT.length,
-      },
-      scrollIntoView: true,
-    });
-    view.focus();
-    return true;
-  }
-
-  export function toggleTaskMarkerAtLineStart(): void {
-    if (!view) {
-      return;
-    }
-    const selection = view.state.selection.main;
-    const line = view.state.doc.lineAt(selection.head);
-    const lineText = view.state.sliceDoc(line.from, line.to);
-    const nextLineText = toggleTaskMarkerOnLine(lineText, 1);
-    if (nextLineText === lineText) {
-      view.focus();
-      return;
-    }
-
-    const insertedLength = nextLineText.length - lineText.length;
-    const cursorOffset = selection.head - line.from;
-    const nextCursorOffset = Math.min(nextLineText.length, Math.max(0, cursorOffset + insertedLength));
-    view.dispatch({
-      changes: { from: line.from, to: line.to, insert: nextLineText },
-      selection: { anchor: line.from + nextCursorOffset },
-      scrollIntoView: true,
-    });
-    view.focus();
-  }
-
-  export function getTopLine(): number {
-    if (!view) {
-      return 1;
-    }
-    return topLineFromScrollTop();
-  }
-
-  export function scrollToLine(line: number): boolean {
-    if (!view) {
-      return false;
-    }
-    const targetLine = Math.min(Math.max(1, line), view.state.doc.lines);
-    preserveCursorAnchorUntil = Date.now() + 250;
-    scrollToSourceLine(targetLine, 0);
-    return true;
-  }
-
-  function readCursorAnchor(): CursorAnchor | null {
-    if (!view) {
-      return null;
-    }
-    const container = scrollContainer();
-    const head = view.state.selection.main.head;
-    const line = view.state.doc.lineAt(head).number;
-    const coords = view.coordsAtPos(head);
-    if (!container || !coords) {
-      return null;
-    }
-    const containerTop = container?.getBoundingClientRect().top ?? 0;
-    const yOffset = coords.top - containerTop;
-    if (yOffset < -24 || yOffset > container.clientHeight + 24) {
-      return null;
-    }
-    return {
-      line,
-      yOffset,
-    };
-  }
-
-  function rememberCursorAnchor(): void {
-    if (!view) {
-      return;
-    }
-    const anchor = readCursorAnchor();
-    if (anchor) {
-      lastCursorAnchor = anchor;
-    }
-  }
-
-  export function getCursorAnchor(): CursorAnchor | null {
-    if (!hasExplicitCursorAnchor) {
-      return null;
-    }
-    const anchor = readCursorAnchor();
-    if (!anchor) {
-      hasExplicitCursorAnchor = false;
-      lastCursorAnchor = null;
-      return null;
-    }
-    lastCursorAnchor = anchor;
-    return anchor;
-  }
-
-  export function setCursorAnchor(anchor: CursorAnchor): boolean {
-    if (!view) {
-      return false;
-    }
-    hasExplicitCursorAnchor = true;
-    preserveCursorAnchorUntil = Date.now() + 250;
-    const container = scrollContainer();
-    const targetLine = Math.min(Math.max(1, anchor.line), view.state.doc.lines);
-    const target = view.state.doc.line(targetLine).from;
-
-    view.dispatch({
-      selection: { anchor: target },
-    });
-    scrollToSourceLine(targetLine, anchor.yOffset);
-    view.requestMeasure();
-    view.focus();
-
-    requestAnimationFrame(() => {
-      if (!view) {
-        return;
+  function refreshTools(state: EditorState) {
+    const {doc} = state;
+    const selection = state.selection.main;
+    currentLine = doc.lineAt(selection.head).number;
+    onLine(currentLine);
+    if (outline) {
+      const tree = outlineDoc === doc && outlineTree?.length === doc.length
+        ? outlineTree
+        : ensureSyntaxTree(state, doc.length, 40) ?? syntaxTree(state);
+      if (outlineDoc !== doc || outlineTree !== tree) {
+        outlineDoc = doc;
+        outlineTree = tree;
+        chapters = planChapters(state, tree);
       }
-      const coords = view.coordsAtPos(view.state.selection.main.head);
-      if (!coords) {
-        return;
+      currentChapter = undefined;
+      for (const chapter of chapters) {
+        if (chapter.from > selection.head) break;
+        currentChapter = chapter;
       }
-      const containerTop = container?.getBoundingClientRect().top ?? view.scrollDOM.getBoundingClientRect().top;
-      preserveCursorAnchorUntil = Date.now() + 250;
-      view.scrollDOM.scrollTop += coords.top - containerTop - anchor.yOffset;
-      view.requestMeasure();
-      rememberCursorAnchor();
+    }
+    if (proof) {
+      const from = planBlock(state, selection.from).from;
+      const to = planBlock(state, selection.empty ? selection.to : selection.to - 1).to;
+      const first = doc.lineAt(from).number;
+      const last = doc.lineAt(Math.max(from, to)).number;
+      const start = Math.max(1, first - 1);
+      const end = Math.min(doc.lines, last + 1);
+      excerpt = { from: first, to: last, start, source: doc.sliceString(from, to), lines: Array.from({length: end - start + 1}, (_, i) => doc.line(start + i).text) };
+    }
+  }
+
+  function sync(editor: EditorView, path: string | null, raw: string) {
+    if (path !== documentPath) lineEnding = '\n';
+    const doc = sourceDocument(raw);
+    if (path !== documentPath) {
+      states.set(documentPath, editor.state);
+      imageBookmarks.clear();
+      documentPath = path;
+      const cached = states.get(path);
+      editor.setState(cached?.doc.toString() === doc ? cached : stateFor(doc));
+      editor.dispatch({ effects: display.reconfigure(appearance(sourceMode, reading, proof, images, path)) });
+      chapterForm = null;
+      refreshTools(editor.state);
+    } else if (editor.state.doc.toString() !== doc) {
+      imageBookmarks.clear();
+      editor.setState(stateFor(doc));
+      chapterForm = null;
+      refreshTools(editor.state);
+    }
+  }
+
+  function sourceDocument(raw: string) {
+    rawDocument = raw;
+    byteOrderMark = raw.startsWith('\ufeff') ? '\ufeff' : '';
+    lineEnding = raw.match(/\r\n|\r|\n/)?.[0] ?? lineEnding;
+    return raw.slice(byteOrderMark.length).replace(/\r\n?/g, '\n');
+  }
+
+  function editedSource(update: ViewUpdate): string {
+    const endings = rawDocument.match(/\r\n|\r|\n/g);
+    if (!endings?.some(ending => ending !== lineEnding)) {
+      return byteOrderMark + update.state.doc.toString().replaceAll('\n', lineEnding);
+    }
+
+    const previous = update.startState.doc;
+    const offsets = [byteOrderMark.length];
+    for (const ending of endings) offsets.push(offsets[offsets.length - 1] + ending.length - 1);
+    const rawAt = (position: number) => position + offsets[previous.lineAt(position).number - 1];
+    let result = '';
+    let last = 0;
+    update.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
+      const start = rawAt(from);
+      result += rawDocument.slice(last, start) + inserted.sliceString(0, inserted.length, lineEnding);
+      last = rawAt(to);
     });
-    return true;
-  }
-
-  function topLineFromScrollTop(): number {
-    if (!view) {
-      return 1;
-    }
-    const scrollTop = view.scrollDOM.scrollTop;
-    const block = view.lineBlockAtHeight(scrollTop);
-    const measuredLine = view.state.doc.lineAt(block.from).number;
-    if (measuredLine > 1 || scrollTop < 100) {
-      return measuredLine;
-    }
-
-    const visibleLine = view.scrollDOM.querySelector('.cm-line') as HTMLElement | null;
-    const lineHeight = visibleLine?.getBoundingClientRect().height || 25;
-    const estimatedLine = Math.floor(scrollTop / lineHeight) + 1;
-    return Math.min(Math.max(1, estimatedLine), view.state.doc.lines);
-  }
-
-  function scrollToSourceLine(line: number, yOffset: number): void {
-    if (!view) {
-      return;
-    }
-    const target = view.state.doc.line(line).from;
-    clearPendingScrollTimers();
-    const issueScroll = () => {
-      if (!view) {
-        return;
-      }
-      view.dispatch({
-        selection: { anchor: target },
-        effects: EditorView.scrollIntoView(target, { y: 'start', yMargin: 0 }),
-      });
-      syncScrollTopToTarget(target, yOffset);
-    };
-
-    issueScroll();
-    requestAnimationFrame(issueScroll);
-    pendingScrollTimers = [window.setTimeout(issueScroll, 60), window.setTimeout(issueScroll, 160)];
-  }
-
-  function syncScrollTopToTarget(target: number, yOffset: number): void {
-    if (!view) {
-      return;
-    }
-    const blockTop = view.lineBlockAt(target).top;
-    if (yOffset <= 0) {
-      view.scrollDOM.scrollTop = Math.max(0, blockTop);
-      return;
-    }
-    const coords = view.coordsAtPos(target);
-    if (!coords) {
-      view.scrollDOM.scrollTop = Math.max(0, blockTop);
-      return;
-    }
-    const currentOffset = coords.top - view.scrollDOM.getBoundingClientRect().top;
-    view.scrollDOM.scrollTop = Math.max(0, view.scrollDOM.scrollTop + currentOffset - yOffset);
-  }
-
-  function clearPendingScrollTimers(): void {
-    for (const timer of pendingScrollTimers) {
-      window.clearTimeout(timer);
-    }
-    pendingScrollTimers = [];
+    return result + rawDocument.slice(last);
   }
 
   onMount(() => {
-    view = new EditorView({
-      state: buildState(value),
-      parent: host,
-    });
-    statesByFile.set(currentStateKey, view.state);
-    view.scrollDOM.addEventListener('scroll', handleEditorScroll, { passive: true });
-    onReady();
+    const editor = new EditorView({parent: host, state: stateFor(sourceDocument(value))});
+    view = editor;
+    return () => {
+      modeMotion?.cancel();
+      insertionMotion?.cancel();
+      imageBookmarks.clear();
+      editor.destroy();
+    };
   });
 
-  $: if (view && stateKey(activeFilePath) !== currentStateKey) {
-    const previousState = view.state;
-    saveCurrentState();
-    currentStateKey = stateKey(activeFilePath);
-    hasExplicitCursorAnchor = false;
-    lastCursorAnchor = null;
-    const cachedState = statesByFile.get(currentStateKey);
-    const nextState = cachedState && cachedState.doc.toString() === value ? cachedState : previousState.doc.toString() === value ? previousState : buildState(value);
-    statesByFile.set(currentStateKey, nextState);
-    view.setState(nextState);
+  $: if (view) sync(view, activeFilePath, value);
+  $: if (view) {
+    view.dispatch({effects: display.reconfigure(appearance(sourceMode, reading, proof, images, activeFilePath))});
+    if (sourceMode !== lastSourceMode || reading !== lastReadingStyle) {
+      modeMotion?.cancel();
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        modeMotion = view.contentDOM.animate([{ opacity: 0.78 }, { opacity: 1 }], { duration: 145, easing: 'ease-out' });
+      }
+      lastSourceMode = sourceMode;
+      lastReadingStyle = reading;
+    }
+    if (!outline) chapterForm = null;
+    refreshTools(view.state);
   }
 
-  $: if (view && value !== view.state.doc.toString()) {
-    hasExplicitCursorAnchor = false;
-    lastCursorAnchor = null;
+  function edit(changes: ChangeSpec, anchor?: number) {
+    if (!view) return;
     view.dispatch({
-      changes: {
-        from: 0,
-        to: view.state.doc.length,
-        insert: value,
-      },
-      annotations: [Transaction.addToHistory.of(false), isolateHistory.of('full')],
+      changes, selection: anchor === undefined ? undefined : {anchor}, scrollIntoView: true,
+      annotations: isolateHistory.of('full'), userEvent: 'input.command',
     });
-    statesByFile.set(currentStateKey, view.state);
+    view.focus();
+    if (anchor !== undefined && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const doc = view.state.doc;
+      const lineFrom = doc.lineAt(anchor).from;
+      view.requestMeasure({
+        read(editor) {
+          if (editor.state.doc !== doc || lineFrom < editor.viewport.from || lineFrom > editor.viewport.to) return null;
+          const { node } = editor.domAtPos(lineFrom);
+          return (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.cm-line');
+        },
+        write(line) {
+          if (!line) return;
+          insertionMotion?.cancel();
+          insertionMotion = line.animate([{ backgroundColor: 'var(--accent-soft)' }, {}], { duration: 180, easing: 'ease-out' });
+        },
+      });
+    }
   }
 
-  $: if (host) {
-    host.style.setProperty('--editor-zoom', String(zoom));
+  export function insertText(content: string) {
+    if (!view) return;
+    const {from, to} = view.state.selection.main;
+    const insert = content.replace(/\r\n?/g, '\n');
+    edit({from, to, insert}, from + insert.length);
   }
 
-  onDestroy(() => {
-    saveCurrentState();
-    clearPendingScrollTimers();
-    view?.scrollDOM.removeEventListener('scroll', handleEditorScroll);
-    view?.destroy();
-  });
+  export async function insertImage(load: () => Promise<string>) {
+    if (!view) return;
+    const {from, to} = view.state.selection.main;
+    const bookmark = {from, to};
+    imageBookmarks.add(bookmark);
+    try {
+      const path = await load();
+      if (!imageBookmarks.has(bookmark)) return;
+      const insert = '\n\n![](' + path + ')\n';
+      edit({...bookmark, insert}, bookmark.from + insert.length);
+    } finally {
+      imageBookmarks.delete(bookmark);
+    }
+  }
+
+  export function focus() { view?.focus(); }
+
+  export function undoEdit() {
+    if (view) { undo(view); view.focus(); }
+  }
+
+  export function toggleTaskMarkerAtLineStart() {
+    if (!view) return;
+    const {state} = view;
+    const head = state.selection.main.head;
+    const line = state.doc.lineAt(head);
+    const next = toggleTaskMarkerOnLine(line.text, 1);
+    if (next === line.text) return;
+    const offset = Math.max(0, Math.min(next.length, head - line.from + next.length - line.length));
+    edit({from: line.from, to: line.to, insert: next}, line.from + offset);
+  }
+
+  function indent(amount: number) {
+    if (!view) return false;
+    const {state} = view;
+    const line = state.doc.lineAt(state.selection.main.head);
+    const prior = line.number > 1 ? state.doc.line(line.number - 1) : null;
+    const metadata = !sourceMode && prior && isTopplanIndentComment(prior.text) ? prior : null;
+    const block = planBlock(state, state.selection.main.head);
+    if (!sourceMode && !['FencedCode', 'CodeBlock', 'Table', 'ListItem', 'Blockquote'].includes(block.name)
+        && !/^\s*[-*+]\s+\[[ xX]\]/.test(line.text) && line.text.trim()) {
+      const previous = metadata ? Number(metadata.text.match(/\d+/)?.[0] ?? 0) : 0;
+      const next = Math.max(0, previous + amount);
+      if (next === previous) return false;
+      const from = metadata?.from ?? line.from;
+      const insert = next ? '<!-- topplan-indent:' + next + ' -->\n' : '';
+      edit({from, to: line.from, insert}, state.selection.main.head + insert.length - (line.from - from));
+      return true;
+    }
+    const length = Math.min(2, line.text.match(/^ */)?.[0].length ?? 0);
+    if (amount < 0 && !length) return false;
+    const removed = amount < 0 ? length : 0;
+    const insert = amount > 0 ? '  ' : '';
+    edit({from: line.from, to: line.from + removed, insert}, Math.max(line.from, state.selection.main.head + insert.length - removed));
+    return true;
+  }
+
+  function jump(line: number) {
+    if (!view) return;
+    const from = view.state.doc.line(line).from;
+    view.dispatch({selection: {anchor: from}, effects: EditorView.scrollIntoView(from, {y:'start',yMargin:18})});
+    view.focus();
+  }
+
+  function startChapter(chapter?: Chapter) {
+    if (!view) return;
+    const {state} = view;
+    const line = state.doc.lineAt(state.selection.main.head);
+    const block = planBlock(state, state.selection.main.head);
+    const body = block.name === 'Paragraph' && block.from === line.from && block.to === line.to ? line.text.trim() : null;
+    chapterDraft = chapter?.title ?? body ?? '';
+    chapterLevel = chapter?.level ?? 2;
+    placement = body !== null ? 'at' : 'before';
+    chapterForm = {chapter, line: line.number, before: state.doc.lineAt(block.from).number, body};
+    void tick().then(() => { if (chapterForm && !chapterDialog.open) chapterDialog.showModal(); });
+  }
+
+  function applyChapter(remove = false) {
+    if (!view || !chapterForm) return;
+    const {state} = view;
+    const {doc} = state;
+    const {chapter, line, before} = chapterForm;
+    const title = chapterDraft.trim().replace(/\r?\n/g, ' ');
+    if (!title) return;
+    const heading = '#'.repeat(chapterLevel) + ' ' + title;
+    chapterDialog.close();
+    chapterForm = null;
+    if (chapter) {
+      const insert = remove ? title : chapter.setext && chapterLevel <= 2
+        ? title + '\n' + (chapterLevel === 1 ? '=' : '-').repeat(3)
+        : heading + chapter.closing;
+      edit({from: chapter.from, to: chapter.to, insert}, chapter.from + insert.length);
+      return;
+    }
+    if (placement === 'at') {
+      const target = doc.line(line);
+      edit({from: target.from, to: target.to, insert: heading}, target.from + heading.length);
+    } else if (placement === 'end') {
+      const gap = doc.length && !doc.toString().endsWith('\n\n') ? (doc.line(doc.lines).length ? '\n\n' : '\n') : '';
+      edit({from: doc.length, insert: gap + heading}, doc.length + gap.length + heading.length);
+    } else {
+      const target = doc.line(before);
+      edit({from: target.from, insert: heading + '\n\n'}, target.from + heading.length);
+    }
+  }
+
+  export function getDebugSnapshot() {
+    if (!view) return null;
+    return {
+      selectedSourceLine: currentLine,
+      blocks: [...host.querySelectorAll('.cm-line')].map(el => {
+        const pos = view!.posAtDOM(el);
+        const line = view!.state.doc.lineAt(pos);
+        const {top, bottom, left} = el.getBoundingClientRect();
+        return {top, bottom, left, line: line.number, text: line.text, blank: line.length === 0};
+      }),
+    };
+  }
 </script>
 
-<div bind:this={host} class="editor-host" aria-label="Markdown editor"></div>
+<div class="plan-workbench" class:has-proof={proof} class:has-outline={outline} style:--editor-zoom={zoom}>
+  {#if outline}
+    <aside class="plan-outline" aria-label={text.planOutline}>
+      <div class="plan-tool-heading"><strong>{text.planOutline}</strong><button class="bottom-icon" title={text.close} onclick={onCloseOutline}><X size={14}/></button></div>
+      {#each chapters as chapter (chapter.from)}
+        <div class="plan-chapter" class:current={chapter === currentChapter} style:--chapter-depth={chapter.level - 1}>
+          <button title={chapter.title} aria-current={chapter === currentChapter ? 'location' : undefined} onclick={() => jump(chapter.line)}>{chapter.title}</button>
+          <button class="bottom-icon" title={text.planEditChapter} aria-label={text.planEditChapter + ' ' + chapter.title} onclick={() => startChapter(chapter)}><Pencil size={13}/></button>
+        </div>
+      {/each}
+      <button class="plan-add-chapter" onclick={() => startChapter()}><Plus size={14}/>{text.planAddChapter}</button>
+    </aside>
+  {/if}
+  <div bind:this={host} class="editor-host plan-editor" class:plan-source={sourceMode} data-reading={reading}></div>
+  {#if proof}
+    <aside class="plan-proof" aria-label={text.planProof}>
+      <div class="plan-tool-heading">
+        <strong>{sourceMode ? text.planBlockPreview : text.planBlockSource}</strong>
+        <small>{text.planLine} {excerpt.from}{excerpt.to === excerpt.from ? '' : '–' + excerpt.to}</small>
+        {#if !sourceMode}<button class="plan-proof-link" onclick={onSource}>{text.planSource} ↗</button>{/if}
+        <button class="bottom-icon" title={text.close} onclick={onCloseProof}><X size={14}/></button>
+      </div>
+      {#if sourceMode}
+        {#if excerpt.source.trim()}
+          <RichMarkdownEditor value={excerpt.source} {images} {activeFilePath} editable={false} compact />
+        {/if}
+      {:else}
+        <div class="plan-proof-lines">
+          {#each excerpt.lines as line, i}
+            <div class:current={excerpt.start + i >= excerpt.from && excerpt.start + i <= excerpt.to}>
+              <small>{excerpt.start + i}</small><code>{line || ' '}</code>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </aside>
+  {/if}
+  {#if chapterForm}
+    <dialog bind:this={chapterDialog} class="plan-chapter-dialog"
+      aria-label={chapterForm.chapter ? text.planEditChapter : text.planAddChapter}
+      oncancel={() => {chapterForm = null;}}>
+        <form class="plan-chapter-form" onsubmit={event => { event.preventDefault(); applyChapter(); }}>
+          <header>
+            <h2>{chapterForm.chapter ? text.planEditChapter : text.planAddChapter}</h2>
+            <button type="button" class="bottom-icon" title={text.close} onclick={() => chapterForm = null}><X size={14}/></button>
+          </header>
+          <label>{text.planChapterTitle}<input required bind:value={chapterDraft} /></label>
+          <label>{text.planChapterLevel}<select bind:value={chapterLevel}>
+            {#each [1, 2, 3, 4, 5, 6] as level}<option value={level}>H{level}</option>{/each}
+          </select></label>
+          {#if !chapterForm.chapter}
+            <label>{text.planChapterPosition}<select bind:value={placement}>
+              {#if chapterForm.body !== null}<option value="at">{text.planUseCurrent} · {chapterForm.line}</option>{/if}
+              <option value="before">{text.planInsertBefore} · {chapterForm.before}</option>
+              <option value="end">{text.planAppendChapter}</option>
+            </select></label>
+          {/if}
+          <div class="plan-form-actions">
+            <button type="submit">{text.planApply}</button>
+            {#if chapterForm.chapter}<button type="button" onclick={() => applyChapter(true)}>{text.planDemote}</button>{/if}
+            <button type="button" onclick={() => chapterForm = null}>{text.cancel}</button>
+          </div>
+        </form>
+    </dialog>
+  {/if}
+</div>

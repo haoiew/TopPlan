@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TopPlan · 计划页对比</title>
+  <link rel="icon" href="../../public/topplan-icon-title.png">
+  <style>
+    :root{color-scheme:light;--ink:#172033;--muted:#546579;--bg:#f3f7fb;--paper:#fff;--wash:#eaf3fa;--active:#315f88;--accent:#9dccf5;--strong:#4c93cf;--edge:rgba(57,84,113,.15);--shadow:0 1px 3px rgba(31,52,75,.055),0 8px 21px -12px rgba(31,52,75,.22);font:14px/1.5 "Segoe UI Variable","Segoe UI","Microsoft YaHei UI",sans-serif;color:var(--ink);background:var(--bg)}
+    @media(prefers-color-scheme:dark){:root{color-scheme:dark;--ink:#edf6ff;--muted:#a5b6c8;--bg:#162434;--paper:#101b28;--wash:#24384d;--active:#b9dcf7;--accent:#8bbde8;--strong:#b9dcf7;--edge:rgba(169,201,233,.18);--shadow:0 3px 12px rgba(0,0,0,.19)}}
+    *{box-sizing:border-box} [hidden]{display:none!important}
+    body{margin:0} button,select,input{font:inherit;color:inherit}button,select,label:has(input){cursor:pointer}button{border:0;background:transparent} a{color:var(--active);text-underline-offset:3px}
+    button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--strong);outline-offset:3px}
+    .page{max-width:1380px;margin:auto;padding:0 clamp(16px,2.6vw,40px) 30px}
+    .mast,.wordmark,.navigation,.actions,.view-switch,.card-title,.card-foot,.selection-bar,.sample{display:flex;align-items:center}
+    .mast{height:58px;justify-content:space-between}.wordmark{gap:9px;font-size:17px;font-weight:720;letter-spacing:-.035em}.wordmark img{display:block;width:26px;height:26px}
+    .navigation{gap:16px}.navigation a{font-size:12px;color:var(--muted);text-decoration:none}.navigation a:hover{text-decoration:underline}
+    .intro{display:flex;gap:22px;align-items:center;justify-content:space-between;margin:9px 0 24px}
+    h1,h2,p{margin:0} h1{font-size:clamp(25px,2.4vw,34px);line-height:1.25;letter-spacing:-.045em;font-weight:710}
+    .intro p{margin-top:5px;color:var(--muted);font-size:13px}
+    .actions{gap:13px;flex-wrap:wrap;justify-content:flex-end}.view-switch{padding:3px;border-radius:9px;background:var(--wash);gap:2px}
+    .view-switch button{border-radius:6px;padding:6px 11px;color:var(--muted);font-size:13px;white-space:nowrap}
+    .view-switch [aria-pressed=true]{color:var(--active);background:var(--paper);box-shadow:0 1px 3px var(--edge);font-weight:650}
+    .sample{gap:4px;color:var(--muted);font-size:12px}
+    select{max-width:100%;border:1px solid var(--edge);border-radius:6px;background:var(--paper);padding:5px 4px;font-size:12px}
+    .board{display:grid;grid-template-columns:repeat(3,minmax(0,420px));justify-content:space-between;gap:clamp(12px,1.7vw,26px);align-items:start}
+    .card{min-width:0;scroll-snap-align:start}.card-title{justify-content:space-between;gap:6px;min-height:31px}
+    h2{font-size:20px;font-weight:690;letter-spacing:-.035em}.card-tools{display:flex;gap:6px;align-items:center}
+    .baseline{max-width:112px;font-size:11px;padding:3px 2px;color:var(--muted);background:transparent;border-color:var(--edge)}
+    .expand{color:var(--muted);border-radius:5px;min-height:28px;padding:2px 6px;font-size:12px}
+    .expand:hover,.jump-nav button:hover,.copy:hover{background:var(--wash);color:var(--active)}
+    .caption{font-size:12px;line-height:1.5;color:var(--muted);min-height:18px;margin:4px 0 11px}
+    .screen{border-radius:13px;overflow:hidden;background:var(--paper);border:1px solid var(--edge);box-shadow:var(--shadow)}
+    .canvas{position:relative;overflow:hidden;width:100%;aspect-ratio:420/640}
+    iframe,.reference-image{position:absolute;top:0;left:0;width:420px;height:640px;border:0;transform-origin:top left;background-color:var(--paper)}
+    .reference-image{background-image:url('../assets/topplan-plan-current.png');background-size:200% 200%;background-repeat:no-repeat}
+    .card-foot{justify-content:space-between;gap:8px;margin:11px 1px 0;flex-wrap:wrap}
+    .pick{display:inline-flex;align-items:center;gap:6px;min-height:28px;font-size:13px;font-weight:600;color:var(--muted)}
+    .pick:has(input:checked){color:var(--active)}.pick input{margin:0;width:15px;height:15px;accent-color:var(--strong)}
+    .card-foot small{font-size:11px;color:var(--muted)}
+    .selection-bar{gap:10px;flex-wrap:wrap;margin-top:20px;min-height:32px;font-size:13px;color:var(--muted)}
+    .selection-bar output{font-weight:600;color:var(--ink)}.copy,.back{font-size:12px;padding:5px 9px;border:1px solid var(--edge);border-radius:6px;background:var(--paper);color:var(--active)}
+    .board[data-focused=true]{grid-template-columns:minmax(0,840px);justify-content:center}.jump-nav{display:none}
+    @media(max-width:1000px){.page{padding-inline:16px}.intro{align-items:flex-start}.actions{max-width:325px}.board{gap:12px}.card-tools{gap:1px}.caption{min-height:36px}}
+    @media(max-width:780px){
+      .mast{height:45px}.intro{display:block;margin:6px 0 14px}.intro p{font-size:12px}
+      .actions{max-width:none;justify-content:flex-start;margin-top:12px;gap:6px}.sample span{display:none}
+      .board:not([data-focused=true]){display:flex;justify-content:flex-start;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding-inline:2px;padding:1px 2px 12px;gap:15px;scrollbar-width:thin}
+      .board:not([data-focused=true]) .card{flex:0 0 min(89%,420px)}.caption{min-height:18px}
+      .jump-nav{display:flex;align-items:center;gap:4px;margin:0 0 10px;flex-wrap:wrap}
+      .jump-nav button{color:var(--muted);border-radius:5px;padding:3px 8px;font-size:12px}.jump-nav [aria-pressed=true]{color:var(--active);background:var(--wash);font-weight:650}
+      .navigation{gap:10px}.selection-bar{margin-top:8px}
+    }
+    @media(max-width:420px){.page{padding-inline:10px}.navigation a{font-size:11px}.board:not([data-focused=true]) .card{flex-basis:94%}.sample select{max-width:133px}.actions{gap:5px}.view-switch button{padding:5px 8px}.card-title h2{font-size:18px}}
+    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="mast">
+      <div class="wordmark"><img src="../../public/topplan-icon-title.png" alt="">TopPlan</div>
+      <nav class="navigation" aria-label="评审资料"><a href="./topplan-plan-fusion.html">打开融合版 ↗</a><a href="./topplan-workbench-review.md#plan-options">设计与验收</a><a href="./topplan-workbench-prototype.html">工作台</a></nav>
+    </header>
+    <main>
+      <div class="intro">
+        <div><h1>计划页对比</h1><p>三栏从同一份 Markdown 开始，各自保留试写内容。</p></div>
+        <div class="actions">
+          <div class="view-switch" role="group" aria-label="同步切换三栏视图">
+            <button type="button" data-view="formatted" aria-pressed="true">阅读预览</button>
+            <button type="button" data-view="source" aria-pressed="false">Markdown 源码</button>
+          </div>
+          <label class="sample"><span>样本</span><select id="sample" aria-label="比较文档"><option value="daily">12 月 4 日日计划</option><option value="locator">分隔线定位.md</option></select></label>
+          <button id="back" class="back" type="button" hidden>返回三栏</button>
+        </div>
+      </div>
+      <nav class="jump-nav" aria-label="定位比较栏"><button data-jump="original">原版</button><button data-jump="folio">目录版</button><button data-jump="proof">段落对照版</button></nav>
+      <div class="board" id="board" data-focused="false">
+        <section class="card" data-design="original" aria-labelledby="label-original">
+          <div class="card-title"><h2 id="label-original">原版</h2><div class="card-tools">
+            <select class="baseline" id="baseline" aria-label="原版来源"><option value="prototype">上轮原型</option><option value="current">现行应用截图</option></select>
+            <button class="expand" type="button" aria-label="单独查看原版">放大 ↗</button></div></div>
+          <p class="caption" id="baseline-caption">整页连续阅读，底栏切换排版与源码。</p>
+          <div class="screen"><div class="canvas"><iframe title="原版计划页"></iframe><div class="reference-image" role="img" hidden></div></div></div>
+          <div class="card-foot"><label class="pick"><input type="radio" name="choice" value="original">选原版</label><small>正文使用整窗宽度</small></div>
+        </section>
+        <section class="card" data-design="folio" aria-labelledby="label-folio">
+          <div class="card-title"><h2 id="label-folio">目录版</h2><button class="expand" type="button" aria-label="单独查看目录版">放大 ↗</button></div>
+          <p class="caption">点页边章签跳段，源码可按章节折叠。</p>
+          <div class="screen"><div class="canvas"><iframe title="目录版计划页"></iframe></div></div>
+          <div class="card-foot"><label class="pick"><input type="radio" name="choice" value="folio">选目录版</label><small>适合分章节的长计划</small></div>
+        </section>
+        <section class="card" data-design="proof" aria-labelledby="label-proof">
+          <div class="card-title"><h2 id="label-proof">段落对照版</h2><button class="expand" type="button" aria-label="单独查看段落对照版">放大 ↗</button></div>
+          <p class="caption">点正文核对这一段的原文，改源码时看排版。</p>
+          <div class="screen"><div class="canvas"><iframe title="段落对照版计划页"></iframe></div></div>
+          <div class="card-foot"><label class="pick"><input type="radio" name="choice" value="proof">选段落对照版</label><small>对照区可随时收起</small></div>
+        </section>
+      </div>
+      <div class="selection-bar"><output id="choice-status" aria-live="polite"></output><button class="copy" id="copy" type="button" hidden>复制选择</button><span id="copy-status" role="status"></span></div>
+    </main>
+  </div>
+  <script>
+    const cards=Array.from(document.querySelectorAll('.card'));
+    const frames=cards.map(card=>card.querySelector('iframe'));
+    const names={original:'原版',folio:'目录版',proof:'段落对照版'};
+    const url=new URL(location.href);
+    const board=document.querySelector('#board');
+    const sample=document.querySelector('#sample'),baseline=document.querySelector('#baseline');
+    let mode=url.searchParams.get('mode')==='source'?'source':'formatted';
+    let focused=Object.hasOwn(names,url.searchParams.get('focus'))?url.searchParams.get('focus'):'';
+    let choice=Object.hasOwn(names,url.searchParams.get('choice'))?url.searchParams.get('choice'):'';
+    sample.value=url.searchParams.get('sample')==='locator'?'locator':'daily';
+    baseline.value=url.searchParams.get('baseline')==='current'?'current':'prototype';
+    function remember(key,value){
+      if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);
+      history.replaceState(null,'',url);
+    }
+    function instruct(frame,options){frame.contentWindow.postMessage({type:'topplan-compare',...options},'*');}
+    function syncMode(next,sender=null){
+      mode=next;remember('mode',mode==='source'?mode:'');
+      for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===mode));
+      for(const frame of frames)if(frame.contentWindow!==sender)instruct(frame,{mode});
+      updateReference();
+    }
+    function sizeCanvas(card){
+      if(card.hidden)return;
+      const canvas=card.querySelector('.canvas'),width=canvas.clientWidth;
+      if(!width)return;
+      const staticPage=card.dataset.design==='original'&&baseline.value==='current';
+      const innerWidth=focused&&!staticPage?width:420;
+      const scale=focused&&staticPage?Math.min(width/420,1):width/innerWidth;
+      const height=focused&&!staticPage?Math.min(740,Math.max(480,window.innerHeight-170)):640;
+      canvas.style.height=height*scale+'px';
+      for(const surface of canvas.children){
+        surface.style.width=innerWidth+'px';surface.style.height=height+'px';surface.style.transform='scale('+scale+')';
+        surface.style.left=(width-innerWidth*scale)/2+'px';
+      }
+    }
+    function updateReference(){
+      const card=cards[0],real=baseline.value==='current',image=card.querySelector('.reference-image');
+      frames[0].hidden=real;image.hidden=!real;
+      image.style.backgroundPosition=(mode==='source'?'100%':'0%')+' '+(sample.value==='locator'?'100%':'0%');
+      image.setAttribute('aria-label','现行应用前端截图，'+sample.selectedOptions[0].text+'，'+(mode==='source'?'源码':'阅读'));
+      document.querySelector('#baseline-caption').textContent=real?'当前项目在浏览器中的实际渲染，示例文件名 test.md。':'整页连续阅读，底栏切换排版与源码。';
+      sizeCanvas(card);
+    }
+    function setFocused(key,returnFocus=false){
+      const previous=focused;focused=key;remember('focus',key);board.dataset.focused=String(Boolean(key));
+      document.querySelector('#back').hidden=!key;
+      for(const card of cards){
+        card.hidden=Boolean(key)&&card.dataset.design!==key;
+        card.querySelector('.expand').hidden=Boolean(key);sizeCanvas(card);
+      }
+      if(key && returnFocus)document.querySelector('#back').focus({preventScroll:true});
+      if(!key && previous && returnFocus)cards.find(c=>c.dataset.design===previous).querySelector('.expand').focus({preventScroll:true});
+      updateJump();
+    }
+    function updateJump(){
+      const left=board.getBoundingClientRect().left;
+      const visible=focused || cards.reduce((best,card)=>Math.abs(card.getBoundingClientRect().left-left)<Math.abs(best.getBoundingClientRect().left-left)?card:best,cards[0]).dataset.design;
+      for(const b of document.querySelectorAll('[data-jump]'))b.setAttribute('aria-pressed',String(b.dataset.jump===visible));
+    }
+    function jumpCard(key){
+      if(focused){setFocused(key);return;}
+      const card=cards.find(c=>c.dataset.design===key);
+      board.scrollTo({left:board.scrollLeft+card.getBoundingClientRect().left-board.getBoundingClientRect().left,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    }
+    function choose(key){
+      choice=key;remember('choice',key);
+      for(const b of document.querySelectorAll('[name=choice]'))b.checked=b.value===key;
+      document.querySelector('#choice-status').textContent=key?'我选「'+names[key]+'」，工作区用右上角直达。':'';
+      document.querySelector('#copy').hidden=!key;document.querySelector('#copy-status').textContent='';
+    }
+    document.querySelector('#copy').onclick=async()=>{
+      const output=document.querySelector('#choice-status'),status=document.querySelector('#copy-status');
+      try{await navigator.clipboard.writeText(output.textContent);status.textContent='已复制，可以回到对话粘贴。';}
+      catch{const range=document.createRange();range.selectNodeContents(output);getSelection().removeAllRanges();getSelection().addRange(range);status.textContent='已选中文字，可按 Ctrl+C 复制。';}
+    };
+    window.addEventListener('message',event=>{
+      const frame=frames.find(f=>f.contentWindow===event.source);if(!frame)return;
+      if(event.data?.type==='topplan-plan-ready')instruct(frame,{sample:sample.value,mode});
+      if(event.data?.type==='topplan-plan-view'&&['source','formatted'].includes(event.data.mode))syncMode(event.data.mode,event.source);
+    });
+    for(const card of cards){
+      const key=card.dataset.design;
+      const frame=card.querySelector('iframe'),page=new URL('./topplan-workbench-prototype.html',location.href);
+      page.search=new URLSearchParams({embed:'1',workspace:'plan',design:key,mode,sample:sample.value}).toString();
+      frame.src=page.href;
+      new ResizeObserver(()=>sizeCanvas(card)).observe(card.querySelector('.screen'));
+      card.querySelector('.expand').onclick=()=>setFocused(key,true);
+      card.querySelector('[name=choice]').onchange=()=>choose(key);
+    }
+    document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>syncMode(b.dataset.view));
+    document.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>jumpCard(b.dataset.jump));
+    board.addEventListener('scroll',updateJump,{passive:true});
+    sample.onchange=()=>{remember('sample',sample.value==='daily'?'':sample.value);frames.forEach(f=>instruct(f,{sample:sample.value,mode}));updateReference();};
+    baseline.onchange=()=>{remember('baseline',baseline.value==='prototype'?'':'current');updateReference();};
+    document.querySelector('#back').onclick=()=>setFocused('',true);
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&focused)setFocused('',true);});
+    window.addEventListener('resize',()=>cards.forEach(sizeCanvas),{passive:true});
+    syncMode(mode);setFocused(focused);choose(choice);
+  </script>
+</body>
+</html>

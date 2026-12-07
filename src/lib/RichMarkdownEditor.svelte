@@ -10,6 +10,8 @@
     normalizeEscapedInlineMarkdown,
     normalizeMarkdownDocumentForRichEditor,
     normalizeSerializedTaskMarkers,
+    parseQuickNoteMarkdown,
+    quickNoteTaskMarkers,
     isTopplanIndentComment,
     sourceLineAnchors,
     sourceLineAnchorsForRichBlocks,
@@ -26,6 +28,7 @@
   export let zoom = 1;
   export let editable = true;
   export let compact = false;
+  export let quickNoteTasks = false;
   export let onChange: (value: string) => void = () => {};
   export let onBlur: () => void = () => {};
   export let onKeydown: (event: KeyboardEvent) => boolean = () => false;
@@ -74,6 +77,24 @@
       const width = typeof attrs.width === 'number' ? attrs.width : Number(attrs.width);
       const destination = serializeMarkdownImageDestination(src, Number.isFinite(width) ? width : null);
       return title ? `![${alt}](${destination} "${title}")` : `![${alt}](${destination})`;
+    },
+  });
+
+  const TopPlanStarterKit = StarterKit.extend({
+    addExtensions() {
+      return (this.parent?.() ?? []).map((extension) => {
+        const render = extension.config.renderMarkdown;
+        if (extension.name !== 'codeBlock' || !render) return extension;
+        return extension.extend({
+          renderMarkdown(node, helpers, context) {
+            const markdown = render(node, helpers, context);
+            if (!quickNoteTasks) return markdown;
+            const code = textFromInlineContent(node);
+            const length = (code.match(/`+/g) ?? []).reduce((size, run) => Math.max(size, run.length + 1), 3);
+            return markdown.replace(/^```|```$/g, '`'.repeat(length));
+          },
+        });
+      });
     },
   });
 
@@ -937,7 +958,7 @@
     if (!editor) {
       return value;
     }
-    const markdown = normalizeSerializedTaskMarkers(editor.getMarkdown());
+    const markdown = normalizeSerializedTaskMarkers(editor.getMarkdown(), quickNoteTasks);
     return serializeTopplanIndentComments(editor.getJSON(), markdown);
   }
 
@@ -945,7 +966,7 @@
     if (!editor || updatingFromOutside) {
       return;
     }
-    const editorMarkdown = normalizeSerializedTaskMarkers(editor.getMarkdown());
+    const editorMarkdown = normalizeSerializedTaskMarkers(editor.getMarkdown(), quickNoteTasks);
     const sourceMarkdown = serializeTopplanIndentComments(editor.getJSON(), editorMarkdown);
     renderedMarkdown = editorMarkdown;
     renderedMarkdownByFile.set(currentEditorKey, editorMarkdown);
@@ -1018,6 +1039,12 @@
 
   export function toggleOrderedList(): void {
     editor?.chain().focus().toggleOrderedList().run();
+    emitMarkdown();
+  }
+
+  export function toggleTaskList(): void {
+    if (!editor?.isEditable) return;
+    editor.chain().focus().toggleTaskList().run();
     emitMarkdown();
   }
 
@@ -1279,7 +1306,7 @@
     if (!editor) {
       return;
     }
-    const prepared = stripTopplanIndentComments(normalizeEscapedInlineMarkdown(markdown));
+    const prepared = stripTopplanIndentComments(normalizeEscapedInlineMarkdown(markdown, quickNoteTasks));
     renderedMarkdown = prepared.markdown;
     renderedMarkdownByFile.set(currentEditorKey, prepared.markdown);
     hasExplicitCursorAnchor = false;
@@ -1290,9 +1317,13 @@
     if (externalUpdateReleaseTimer) {
       clearTimeout(externalUpdateReleaseTimer);
     }
-    const parsed = editor.markdown?.parse(prepared.markdown || '\n');
+    const parser = editor.markdown;
+    const source = prepared.markdown || '\n';
+    const parsed = quickNoteTasks && parser
+      ? parseQuickNoteMarkdown(source, (text) => parser.parse(text))
+      : parser?.parse(source);
     if (parsed) {
-      const normalized = normalizeMarkdownDocumentForRichEditor(parsed);
+      const normalized = normalizeMarkdownDocumentForRichEditor(parsed, quickNoteTasks);
       applyTopplanIndentAttrs(normalized, prepared.markdown, prepared.indents);
       editor.chain().setMeta('addToHistory', false).setContent(normalized, { emitUpdate: false }).run();
     } else {
@@ -1302,7 +1333,7 @@
         .setContent(prepared.markdown || '\n', { contentType: 'markdown', emitUpdate: false })
         .run();
     }
-    if (prepared.markdown.trim() && !editor.getText().trim()) {
+    if (!quickNoteTasks && prepared.markdown.trim() && !editor.getText().trim()) {
       editor.chain().setMeta('addToHistory', false).setContent(prepared.markdown, { contentType: 'markdown', emitUpdate: false }).run();
     }
     externalUpdateReleaseTimer = setTimeout(() => {
@@ -1512,7 +1543,7 @@
         TaskTimestamp,
         VisualIndent,
         TopPlanBoldInputRules,
-        StarterKit,
+        TopPlanStarterKit,
         TaskList,
         TaskItem.configure({
           nested: true,
@@ -1542,16 +1573,24 @@
           class: 'rich-editor',
           spellcheck: 'false',
         },
-        handlePaste(_view, event) {
-          if (!editable) {
+        handlePaste(view, event) {
+          const clipboard = event.clipboardData;
+          if (!editable || !clipboard) {
             return false;
           }
-          const hasImage = event.clipboardData ? Array.from(event.clipboardData.items).some((item) => item.type.startsWith('image/')) : false;
-          if (!hasImage) {
+          if (Array.from(clipboard.items).some((item) => item.type.startsWith('image/'))) {
+            void onPasteImage(event, (markdown) => insertMarkdown(markdown));
+            return true;
+          }
+          const parser = editor?.markdown;
+          if (!quickNoteTasks || !editor || !parser || view.state.selection.$from.parent.type.spec.code) {
             return false;
           }
-          void onPasteImage(event, (markdown) => insertMarkdown(markdown));
-          return true;
+          const markdown = clipboard.getData('text/plain').replace(/\r\n?/g, '\n');
+          const tasks = quickNoteTaskMarkers(markdown, false);
+          if (tasks.length === 0) return false;
+          const parsed = parseQuickNoteMarkdown(markdown, (text) => parser.parse(text), tasks);
+          return editor.chain().focus().insertContent(parsed).run();
         },
         handleClick(_view, _position, event) {
           hasExplicitCursorAnchor = true;
@@ -1717,9 +1756,17 @@
     activateEditorForFile(activeFilePath, value);
   }
 
-  $: if (editor && value !== lastExternalValue) {
-    lastExternalValue = value;
-    setMarkdown(value);
+  let lastQuickNoteTasks = quickNoteTasks;
+
+  function syncExternalMarkdown(nextValue: string, nextQuickNoteTasks: boolean): void {
+    if (nextValue === lastExternalValue && nextQuickNoteTasks === lastQuickNoteTasks) return;
+    lastExternalValue = nextValue;
+    lastQuickNoteTasks = nextQuickNoteTasks;
+    setMarkdown(nextValue);
+  }
+
+  $: if (editor) {
+    syncExternalMarkdown(value, quickNoteTasks);
   }
 
   $: if (host || editor) {

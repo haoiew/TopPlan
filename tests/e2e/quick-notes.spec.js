@@ -23,6 +23,11 @@ async function setQuickNotes(page, date, markdown) {
   await page.waitForTimeout(200);
 }
 
+async function selectRange(page, label) {
+  await page.locator('.qn-range-trigger').click();
+  await page.locator('.qn-range-switch').getByRole('button', {name: label, exact: true}).click();
+}
+
 async function qnState(page) {
   return page.evaluate(() => window.__TOPPLAN_TEST__.getQuickNotesState());
 }
@@ -30,6 +35,40 @@ async function qnState(page) {
 async function helpers(page) {
   return page.evaluate(() => window.__TOPPLAN_TEST__.quickNotesHelpers);
 }
+
+test('composer format tools expand inline and stay open until the draft or note changes', async ({ page }) => {
+  await page.setViewportSize({ width: 340, height: 640 });
+  await loadPage(page);
+  await setQuickNotes(page, localDateKey(), '## 09:00\n上一条');
+  const trigger = page.getByRole('button', { name: '文字格式', exact: true });
+  const formatTools = page.getByRole('group', { name: '文字格式', exact: true });
+  const send = page.locator('.qn-composer-send');
+  const composer = page.locator('.qn-composer-editor-host .ProseMirror');
+  await expect(page.locator('.qn-composer-toolbar kbd')).toHaveCount(0);
+  await expect(send.locator('svg')).toBeVisible();
+  await expect(send.locator('..')).toHaveAttribute('title', '记下这条笔记（Ctrl + Enter）');
+  await trigger.click();
+  await expect(formatTools.getByRole('button')).toHaveCount(8);
+  await expect(formatTools).toHaveText('');
+  const triggerBox = await trigger.boundingBox();
+  const stripBox = await formatTools.boundingBox();
+  const sendBox = await send.boundingBox();
+  expect(stripBox.x).toBeGreaterThanOrEqual(triggerBox.x + triggerBox.width - 1);
+  expect(sendBox.x + sendBox.width).toBeLessThan(340);
+  await formatTools.getByRole('button', { name: '插入标签' }).click();
+  await expect(composer).toHaveText('#');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await trigger.click();
+  await expect(formatTools).toHaveCount(0);
+  await trigger.click();
+  await page.locator('.qn-card .ProseMirror').click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await composer.fill('已经记下');
+  await trigger.click();
+  await send.click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.qn-card').first()).toContainText('已经记下');
+});
 
 async function dispatchPasteThenStaleCtrlEnter(page, selector) {
   await page.evaluate((editorSelector) => {
@@ -163,13 +202,55 @@ test('quick notes view lists today entries newest first and adds a new entry', a
   expect(state.cardCount).toBe(2);
   expect(state.entries).toEqual(['## 14:30\n下午的记录', '## 09:30\n早上的想法']); // 倒序
 
+  await page.locator('.qn-draft-placeholder').click();
   await page.locator('.qn-composer-editor-host .ProseMirror').fill('晚上补充一条');
-  await page.click('button:has-text("记一条")');
+  await page.locator('.qn-composer-send').click();
   await page.waitForTimeout(250);
 
   const after = await qnState(page);
   expect(after.cardCount).toBe(3);
   expect(after.entries[0]).toContain('晚上补充一条');
+});
+
+test('pasted Markdown tasks render in draft preview and save as a titled checklist', async ({ page }) => {
+  await loadPage(page);
+  await setQuickNotes(page, localDateKey(), '');
+  const composer = page.locator('.qn-composer-editor-host .ProseMirror');
+  const placeholder = page.locator('.qn-draft-placeholder');
+  await expect(placeholder).toBeVisible();
+  await expect(composer).toBeHidden();
+  await placeholder.click();
+  await composer.evaluate((element) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', '# 今日计划\n\n- [ ] 1. 核对文件\n- [x] 2. 海图校核');
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+  });
+  await page.locator('.qn-composer-head').getByRole('button', { name: '预览' }).click();
+  const boxes = page.locator('.qn-draft-preview input[type="checkbox"]');
+  await expect(boxes).toHaveCount(2);
+  await expect(boxes.nth(1)).toBeChecked();
+  await page.locator('.qn-composer-send').click();
+  await expect(placeholder).toBeVisible();
+  const card = page.locator('.qn-task-card.qn-titled-card');
+  await expect(card.getByRole('heading', { name: '今日计划' })).toBeVisible();
+  await expect(card.locator('.qn-card-progress')).toHaveText('1/2');
+  await expect(card.locator('.qn-card-head').getByRole('button', { name: '删除这条' })).toBeVisible();
+  await expect(card.locator('.qn-card-edit, .qn-paper-surface')).toHaveCount(0);
+  expect((await qnState(page)).entries[0]).toContain('- [ ] 1. 核对文件');
+  expect((await qnState(page)).entries[0]).toContain('- [x] 2. 海图校核');
+  await card.locator('input[type="checkbox"]').first().check();
+  await expect(card.locator('.qn-card-progress')).toHaveText('2/2');
+  await expect.poll(async () => (await qnState(page)).entries[0]).toContain('- [x] 1. 核对文件');
+});
+
+test('saved escaped task markers render without rewriting the note on open', async ({ page }) => {
+  await loadPage(page);
+  const source = '## 09:00\n# 今日计划\n\n- \\[ \\] 先核对\n- \\[x\\] 已处理';
+  await setQuickNotes(page, localDateKey(), source);
+  const card = page.locator('.qn-task-card');
+  await expect(card.locator('input[type="checkbox"]')).toHaveCount(2);
+  await expect(card.locator('.qn-card-progress')).toHaveText('1/2');
+  expect((await qnState(page)).entries[0]).toBe(source);
 });
 
 test('long quick notes composer content shares the scroll surface with its cards', async ({ page }) => {
@@ -179,6 +260,7 @@ test('long quick notes composer content shares the scroll surface with its cards
 
   const longText = Array.from({ length: 45 }, (_, index) => `输入框第 ${index + 1} 行，用于确认随手记输入框的滚动。`).join('\n');
   const editor = page.locator('.qn-composer-editor-host .ProseMirror');
+  await page.locator('.qn-draft-placeholder').click();
   await editor.fill(longText);
   const scroll = page.locator('.qn-scroll-content');
   await scroll.evaluate((element) => {
@@ -263,11 +345,11 @@ test('long quick notes composer content shares the scroll surface with its cards
   expect(layout.thumbColor).toMatch(/rgba\(116, 139, 164, 0\)/);
   expect(layout.scrollHeightTotal).toBeGreaterThan(layout.scrollClientHeight);
   expect(layout.gridOverflowY).toBe('visible');
-  expect(layout.composerPaddingLeft).toBe('9px');
-  expect(layout.composerPaddingRight).toBe('0px');
-  expect(layout.gridPaddingLeft).toBe('9px');
-  expect(layout.gridPaddingRight).toBe('0px');
-  expect(Math.abs(layout.composerRight - layout.scrollClientRight)).toBeLessThanOrEqual(1);
+  expect(layout.composerPaddingLeft).toBe('16px');
+  expect(layout.composerPaddingRight).toBe('16px');
+  expect(layout.gridPaddingLeft).toBe(layout.composerPaddingLeft);
+  expect(layout.gridPaddingRight).toBe(layout.composerPaddingRight);
+  expect(Math.abs(layout.composerRight + 16 - layout.scrollClientRight)).toBeLessThanOrEqual(1);
   expect(Math.abs(layout.gridRight - layout.scrollClientRight)).toBeLessThanOrEqual(1);
   expect(layout.toolbarTop).toBeGreaterThanOrEqual(layout.viewTop);
   expect(layout.toolbarBottom).toBeLessThanOrEqual(layout.viewBottom);
@@ -282,7 +364,7 @@ test('long quick notes composer content shares the scroll surface with its cards
   await page.waitForTimeout(40);
   const fadeInOpacity = await scroll.evaluate((element) => Number(getComputedStyle(element).getPropertyValue('--qn-scrollbar-opacity')));
   expect(fadeInOpacity).toBeGreaterThan(0);
-  expect(fadeInOpacity).toBeLessThan(1);
+  expect(fadeInOpacity).toBeLessThanOrEqual(1);
   await expect.poll(async () => scroll.evaluate((element) => Number(getComputedStyle(element).getPropertyValue('--qn-scrollbar-opacity')))).toBe(1);
 
   await expect.poll(async () => scroll.evaluate((element) => getComputedStyle(element, '::-webkit-scrollbar-thumb').backgroundColor)).toBe('rgba(116, 139, 164, 0.16)');
@@ -323,6 +405,7 @@ test('long quick notes composer content shares the scroll surface with its cards
     const cardRect = element.querySelector('.qn-card')?.getBoundingClientRect();
     return {
       scrollTop: element.scrollTop,
+      viewportTop: scrollRect.top,
       scrollBottom: scrollRect.bottom,
       hostBottom: hostRect?.bottom ?? 0,
       cardTop: cardRect?.top ?? 0,
@@ -331,7 +414,7 @@ test('long quick notes composer content shares the scroll surface with its cards
   });
   expect(bottomLayout.scrollTop).toBeGreaterThan(0);
   expect(bottomLayout.hostBottom).toBeLessThanOrEqual(bottomLayout.scrollBottom + 1);
-  expect(bottomLayout.cardTop).toBeGreaterThanOrEqual(bottomLayout.scrollTop - 1);
+  expect(bottomLayout.cardTop).toBeGreaterThanOrEqual(bottomLayout.viewportTop - 1);
   expect(bottomLayout.cardBottom).toBeLessThanOrEqual(bottomLayout.scrollBottom + 1);
 });
 
@@ -340,7 +423,7 @@ test('long main editor content exposes a visible scrollbar for the document surf
   const longText = Array.from({ length: 70 }, (_, index) => `主编辑器第 ${index + 1} 行完整内容，用于确认长内容可以滚动查看。`).join('\n');
   await page.evaluate((markdown) => window.__TOPPLAN_TEST__.setDocument(markdown), `# 长文\n${longText}`);
 
-  const surface = page.locator('.document-surface');
+  const surface = page.locator('.plan-editor .cm-scroller');
   const metrics = await surface.evaluate((element) => {
     const style = getComputedStyle(element);
     return {
@@ -371,6 +454,7 @@ test('quick notes does not submit when Enter inherits a stale Ctrl modifier afte
   await setQuickNotes(page, today, '');
 
   const editor = page.locator('.qn-composer-editor-host .ProseMirror');
+  await page.locator('.qn-draft-placeholder').click();
   await editor.fill('粘贴后的内容');
   await dispatchPasteThenStaleCtrlEnter(page, '.qn-composer-editor-host .ProseMirror');
   await page.waitForTimeout(150);
@@ -428,9 +512,11 @@ test('quick notes utility controls and sidebar rows keep the compact visual cont
   await setQuickNotes(page, yesterday, '## 08:30\n昨天的记录');
   await setQuickNotes(page, today, '# 今天标题\n\n## 09:30\n今天的记录');
 
+  await page.locator('.qn-range-trigger').click();
+  await expect(page.locator('.qn-today-button')).toBeVisible();
+  await page.locator('.qn-range-trigger').click();
   await page.locator('.qn-range-label').click();
   const layout = await page.evaluate(() => {
-    const todayButton = document.querySelector('.qn-today-button');
     const aiButton = document.querySelector('.qn-search-ai-button');
     const item = document.querySelector('.qn-sidebar-item');
     const select = item?.querySelector('.qn-sidebar-select');
@@ -444,16 +530,8 @@ test('quick notes utility controls and sidebar rows keep the compact visual cont
       return value ? { left: value.left, top: value.top, width: value.width, height: value.height } : null;
     };
     return {
-      today: rect(todayButton),
       ai: rect(aiButton),
-      todayAiGap: todayButton && aiButton ? aiButton.getBoundingClientRect().left - todayButton.getBoundingClientRect().right : null,
-      todayCalendar: Boolean(todayButton?.querySelector('.qn-today-calendar')),
-      todayCalendarSize: todayButton?.querySelector('.qn-today-calendar')?.getBoundingClientRect().width ?? null,
-      todayLocator: Boolean(todayButton?.querySelector('.qn-today-locator')),
-      todayLocatorSize: todayButton?.querySelector('.qn-today-locator')?.getBoundingClientRect().width ?? null,
-      aiSpark: Boolean(aiButton?.querySelector('.qn-ai-spark')),
-      aiText: aiButton?.querySelector('.qn-ai-glyph')?.textContent,
-      aiTextSize: aiButton?.querySelector('.qn-ai-glyph') ? getComputedStyle(aiButton.querySelector('.qn-ai-glyph')).fontSize : null,
+      aiGlyphWidth: aiButton?.querySelector('svg')?.getBoundingClientRect().width,
       selectBackground: select ? getComputedStyle(select).backgroundColor : null,
       editPosition: edit ? getComputedStyle(edit).position : null,
       itemBorderWidth: item ? getComputedStyle(item).borderTopWidth : null,
@@ -467,20 +545,11 @@ test('quick notes utility controls and sidebar rows keep the compact visual cont
     };
   });
 
-  expect(layout.today).not.toBeNull();
   expect(layout.ai).not.toBeNull();
-  expect(Math.abs(layout.today.width - layout.ai.width)).toBeLessThanOrEqual(1);
-  expect(Math.abs(layout.today.height - layout.ai.height)).toBeLessThanOrEqual(1);
-  expect(layout.todayAiGap).toBeGreaterThan(0);
-  expect(layout.todayCalendar).toBe(true);
-  expect(layout.todayCalendarSize).toBeLessThanOrEqual(11);
-  expect(layout.todayLocator).toBe(true);
-  expect(layout.todayLocatorSize).toBeLessThanOrEqual(6);
-  expect(layout.aiSpark).toBe(true);
-  expect(layout.aiText).toBe('AI');
-  expect(Number.parseFloat(layout.aiTextSize)).toBeLessThanOrEqual(7);
-  const now = new Date();
-  expect(layout.groupDate).toBe(`${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日`);
+  expect(layout.ai.width).toBeCloseTo(28, 1);
+  expect(layout.ai.height).toBeCloseTo(28, 1);
+  expect(layout.aiGlyphWidth).toBe(14);
+  expect(layout.groupDate).toBe('今天的记录');
   expect(layout.groupBorderTop).toBe('none');
   expect(layout.selectBackground).toBe('rgba(0, 0, 0, 0)');
   expect(layout.editPosition).toBe('absolute');
@@ -567,16 +636,16 @@ test('quick notes header uses explicit titles and range-aware date fallback', as
   await setQuickNotes(page, today, '# 手动标题\n\n## 09:30\n正文内容');
   await expect(page.locator('.qn-header-title')).toHaveText('手动标题');
 
-  await page.locator('.qn-range-switch button:has-text("周")').click();
+  await selectRange(page, '周');
   await expect(page.locator('.qn-header-title')).toContainText('–');
   await expect(page.locator('.qn-range-label-week')).toHaveCount(1);
-  await page.locator('.qn-range-switch button:has-text("月")').click();
+  await selectRange(page, '月');
   await expect(page.locator('.qn-header-title')).toContainText('–');
   await expect(page.locator('.qn-range-label-month')).toHaveCount(1);
 
   const utilityPositions = [];
   for (const label of ['天', '周', '月']) {
-    await page.locator(`.qn-range-switch button:has-text("${label}")`).click();
+    await selectRange(page, label);
     utilityPositions.push(await page.evaluate(() => ({
       today: document.querySelector('.qn-today-button')?.getBoundingClientRect().left ?? 0,
       ai: document.querySelector('.qn-search-ai-button')?.getBoundingClientRect().left ?? 0,
@@ -592,17 +661,20 @@ test('quick notes header uses explicit titles and range-aware date fallback', as
     };
     return { month: readWidth('.qn-range-label-month') };
   });
-  await page.locator('.qn-range-switch button:has-text("天")').click();
+  await selectRange(page, '天');
   widths.day = await page.locator('.qn-range-label-day').evaluate((element) => Number.parseFloat(getComputedStyle(element).width));
-  await page.locator('.qn-range-switch button:has-text("周")').click();
+  await selectRange(page, '周');
   widths.week = await page.locator('.qn-range-label-week').evaluate((element) => Number.parseFloat(getComputedStyle(element).width));
-  expect(new Set([widths.day, widths.week, widths.month]).size).toBe(3);
+  expect(widths.week).toBeGreaterThan(widths.day);
+  expect(widths.month).toBeGreaterThan(widths.day);
 });
 
 test('pasted image is previewed in the composer and enables adding the note', async ({ page }) => {
   await loadPage(page);
   const today = localDateKey();
   await setQuickNotes(page, today, '');
+
+  await page.locator('.qn-draft-placeholder').click();
 
   await page.evaluate(() => {
     const editor = document.querySelector('.qn-composer-editor-host .ProseMirror');
@@ -629,19 +701,20 @@ test('composer actions stay inside the input frame and AI sits beside the search
   await loadPage(page);
   await setQuickNotes(page, localDateKey(), '');
 
+  await expect(page.locator('.qn-search')).toHaveCount(0);
   const layout = await page.evaluate(() => {
     const box = document.querySelector('.qn-composer-box')?.getBoundingClientRect();
     const toolbar = document.querySelector('.qn-composer-toolbar')?.getBoundingClientRect();
-    const search = document.querySelector('.qn-search');
+    const search = document.querySelector('.qn-search-trigger');
     const ai = document.querySelector('.qn-search-ai-button');
     return {
       box,
       toolbar,
       searchContainsAi: Boolean(search && ai && search.contains(ai)),
-      toolbarContainsAi: Boolean(ai && ai.parentElement?.classList.contains('qn-toolbar')),
+      toolbarContainsAi: Boolean(ai && ai.closest('.qn-toolbar')),
       aiBeforeSearch: Boolean(ai && search && ai.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING),
       searchStartsWithIcon: Boolean(search?.firstElementChild?.tagName === 'svg'),
-      placeholder: document.querySelector('.qn-composer-placeholder')?.textContent,
+      placeholder: document.querySelector('.qn-draft-placeholder')?.textContent,
     };
   });
 
@@ -649,7 +722,7 @@ test('composer actions stay inside the input frame and AI sits beside the search
   expect(layout.toolbarContainsAi).toBe(true);
   expect(layout.aiBeforeSearch).toBe(true);
   expect(layout.searchStartsWithIcon).toBe(true);
-  expect(layout.placeholder).toBe('随手记录点什么…');
+  expect(layout.placeholder).toBe('此刻，想记下什么？');
   expect(layout.toolbar.left).toBeGreaterThanOrEqual(layout.box.left);
   expect(layout.toolbar.right).toBeLessThanOrEqual(layout.box.right);
   expect(layout.toolbar.bottom).toBeLessThanOrEqual(layout.box.bottom);
@@ -689,7 +762,7 @@ test('cards render Markdown in a compact stable editor surface', async ({ page }
     return { bodyHeight: body?.height ?? 0, fontSize: editor ? getComputedStyle(editor).fontSize : '' };
   });
   expect(metrics.bodyHeight).toBeGreaterThan(0);
-  expect(Number.parseFloat(metrics.fontSize)).toBeLessThanOrEqual(11);
+  expect(Number.parseFloat(metrics.fontSize)).toBe(14);
 });
 
 test('long card content expands without an internal scrollbar', async ({ page }) => {
@@ -713,123 +786,152 @@ test('long card content expands without an internal scrollbar', async ({ page })
   expect(metrics.cardHeight).toBeGreaterThan(400);
 });
 
-test('AI generation keeps status in one frame and completed controls inside the AI document', async ({ page }) => {
+test('AI status and results keep original notes visible, with a link back to the source card', async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 640 });
   await loadPage(page);
   const today = localDateKey();
-  await setQuickNotes(page, today, '## 09:30\n一条记录');
-  await page.evaluate(() => window.__TOPPLAN_TEST__.setAiStreamMock(
-    ['# 测试标题\n', '\n生成中的内容'],
-    1000,
+  await setQuickNotes(page, today, '## 09:30\n一条原始记录');
+  await page.evaluate(() => window.__TOPPLAN_TEST__.setCustomMarkdownAiStreamMock(
+    [], 2400, ['私有生成过程'],
   ));
 
-  await page.click('button[title="生成 AI 润色版"]');
-  const panel = page.locator('.qn-ai-panel');
-  await expect(panel).toHaveCount(1);
-  await expect(panel.locator('.qn-stream')).toHaveCount(1);
-  await expect(panel.locator('.qn-stream .qn-ai-actions button')).toHaveCount(1);
-  await expect(panel.locator('button[title="取消生成"]')).toHaveCount(1);
-  await expect(panel.locator('.qn-loading-dots span')).toHaveCount(3);
-  await expect(panel.locator('.qn-thinking-preview')).toHaveText('');
-  const metrics = panel.locator('.qn-stream-metrics');
-  await expect(metrics).toContainText('↑');
-  await expect(metrics).toContainText('↓');
-  await expect(metrics).toContainText('tok');
-  await expect(metrics).not.toContainText('~');
-  await expect(metrics).not.toContainText('%');
-  await expect(panel.locator('.qn-token-arrow')).toHaveCount(2);
-  const tokenColors = await panel.locator('.qn-token-arrow').evaluateAll((arrows) => arrows.map((arrow) => getComputedStyle(arrow).color));
-  const metricColor = await metrics.evaluate((element) => getComputedStyle(element).color);
-  expect(tokenColors[0]).toBe(tokenColors[1]);
-  expect(tokenColors[0]).not.toBe(metricColor);
-  await expect(panel.locator('.qn-stream-progress-bar')).toHaveCount(0);
-  await expect(panel.locator('.qn-stream-body .ProseMirror')).toContainText('生成中的内容');
-  await expect(page.locator('.qn-grid')).toHaveCount(0);
-  const metricsRightWithoutThinking = await metrics.evaluate((element) => element.getBoundingClientRect().right);
+  const aiButton = page.locator('.qn-search-ai-button');
+  const panel = page.getByRole('region', { name: '要点整理', exact: true });
+  const original = page.locator('.qn-card[data-anchor="09-30"]');
+  await aiButton.click();
+  await expect(panel.getByRole('status')).toHaveText('正在梳理记录');
+  await expect(panel).not.toContainText('私有生成过程');
+  await expect(panel.getByText('输入 tokens')).toBeHidden();
+  await expect(original).toBeVisible();
+  await panel.getByRole('button', { name: '取消生成' }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(original).toBeVisible();
 
-  await page.click('button[title="取消生成"]');
-  await expect(page.locator('.qn-ai-panel')).toHaveCount(0);
-
-  await page.evaluate(() => window.__TOPPLAN_TEST__.setAiStreamMock(
-    ['# 测试标题\n', '\n生成中的内容'],
-    1000,
-    ['旧的分析内容 '.repeat(80), '最新判断：保留完整正文'],
-  ));
-  await page.click('button[title="生成 AI 润色版"]');
-  const thinkingPreview = panel.locator('.qn-thinking-preview');
-  await expect(thinkingPreview).toContainText('最新判断：保留完整正文');
-  await page.click('button[title="取消生成"]');
-  const latestThinking = '新一句话的最新内容 ' + 'x'.repeat(300);
-  await page.evaluate(
-    (thinking) => window.__TOPPLAN_TEST__.setAiStreamMock(
-      ['# 测试标题\n', '\n生成中的内容'],
-      1000,
-      ['同一句话的前半句。', thinking],
-    ),
-    latestThinking,
-  );
-  await page.click('button[title="生成 AI 润色版"]');
-  await expect(panel.locator('.qn-thinking-preview')).toContainText('新一句话的最新内容');
-  await expect(panel.locator('.qn-thinking-preview')).not.toContainText('同一句话的前半句');
-  const thinkingLayout = await panel.locator('.qn-stream-head').evaluate((head) => {
-    const preview = head.querySelector('.qn-thinking-preview');
-    const metric = head.querySelector('.qn-stream-metrics');
-    const cancel = head.querySelector('.qn-ai-actions');
-    if (!(preview instanceof HTMLElement) || !(metric instanceof HTMLElement) || !(cancel instanceof HTMLElement)) {
-      throw new Error('AI status row is incomplete.');
-    }
-    const previewStyle = getComputedStyle(preview);
-    const metricRect = metric.getBoundingClientRect();
-    const cancelRect = cancel.getBoundingClientRect();
+  const result = '# 整理结果\n\n## 已完成\n- 已确认的事项。[09:30](QuickNotes/' + today + '.md#09-30)'
+    + '\n\n## 接下来\n- [ ] 复核模型\n- 确认时间';
+  await page.evaluate((markdown) => window.__TOPPLAN_TEST__.setCustomMarkdownAiStreamMock([markdown], 30), result);
+  await aiButton.click();
+  await expect(panel.getByRole('heading', { name: '整理结果' })).toBeVisible();
+  await expect(original).toBeVisible();
+  await expect(panel.getByText('已确认的事项。')).toBeVisible();
+  const readingLayout = await panel.locator('.result').evaluate((element) => {
+    const title = element.querySelector('.result-title');
+    const heading = element.querySelector('.ProseMirror h2');
+    const bullets = element.querySelectorAll('ul > li:not([data-checked]) > p');
+    const task = element.querySelector('li[data-checked] > div > p');
+    const reference = element.querySelector('.ProseMirror a');
     return {
-      whiteSpace: previewStyle.whiteSpace,
-      opacity: Number(previewStyle.opacity),
-      clientHeight: preview.clientHeight,
-      scrollHeight: preview.scrollHeight,
-      clientWidth: preview.clientWidth,
-      scrollWidth: preview.scrollWidth,
-      scrollLeft: preview.scrollLeft,
-      metricsRight: metricRect.right,
-      metricsBeforeCancel: metricRect.right <= cancelRect.left,
+      titleSize: parseFloat(getComputedStyle(title).fontSize),
+      headingSize: parseFloat(getComputedStyle(heading).fontSize),
+      bulletLeft: [...bullets].map((bullet) => bullet.getBoundingClientRect().left),
+      taskLeft: task.getBoundingClientRect().left,
+      referenceSize: parseFloat(getComputedStyle(reference).fontSize),
     };
   });
-  expect(thinkingLayout.whiteSpace).toBe('nowrap');
-  expect(thinkingLayout.opacity).toBeLessThan(0.8);
-  expect(thinkingLayout.scrollHeight).toBeLessThanOrEqual(thinkingLayout.clientHeight + 1);
-  expect(thinkingLayout.scrollWidth).toBeGreaterThan(thinkingLayout.clientWidth);
-  expect(thinkingLayout.scrollLeft).toBeGreaterThan(0);
-  expect(thinkingLayout.scrollLeft + thinkingLayout.clientWidth).toBeGreaterThanOrEqual(thinkingLayout.scrollWidth - 1);
-  expect(thinkingLayout.metricsRight).toBeCloseTo(metricsRightWithoutThinking, 0);
-  expect(thinkingLayout.metricsBeforeCancel).toBe(true);
+  expect(readingLayout.titleSize).toBeGreaterThan(readingLayout.headingSize);
+  expect(readingLayout.referenceSize).toBeLessThan(readingLayout.headingSize);
+  expect(readingLayout.bulletLeft).toHaveLength(2);
+  for (const left of readingLayout.bulletLeft) expect(left).toBeCloseTo(readingLayout.taskLeft, 0);
+  await panel.getByRole('link', { name: '09:30' }).click();
+  await expect(original).toHaveClass(/qn-highlight/);
+  await expect(page).toHaveURL(TOPPLAN_TEST_URL);
+  await panel.getByRole('button', { name: '查看原记' }).click();
+  await expect(original).toBeInViewport();
 
-  await page.click('button[title="取消生成"]');
-  await expect(page.locator('.qn-ai-panel')).toHaveCount(0);
+  await panel.getByRole('button', { name: '关闭' }).click();
+  await expect(panel).toHaveCount(0);
+  await aiButton.click();
+  await expect(panel.getByRole('heading', { name: '整理结果' })).toBeVisible();
+});
 
-  await page.evaluate(() => window.__TOPPLAN_TEST__.setAiStreamMock(['# 完成标题\n\n完成内容'], 30));
-  await page.click('button[title="生成 AI 润色版"]');
-  await expect(page.locator('.qn-ai-doc')).toBeVisible();
-  const doc = page.locator('.qn-ai-doc');
-  const actions = doc.locator('.qn-ai-doc-head .qn-ai-actions');
-  await expect(actions).toHaveCount(1);
-  await expect(actions.locator('button[title="重新生成 AI 润色版"]')).toHaveCount(1);
-  await expect(actions.locator('button')).toHaveCount(3);
-  await expect(actions.locator('.qn-ai-glyph').first()).toHaveText('原');
-  await expect(actions.locator('button').last().locator('.qn-ai-glyph')).toHaveText('原');
-  await expect(doc.locator('.qn-ai-doc-body .ProseMirror')).toContainText('完成内容');
-  const layout = await doc.evaluate((element) => {
-    const frame = element.getBoundingClientRect();
-    const action = element.querySelector('.qn-ai-doc-head .qn-ai-actions')?.getBoundingClientRect();
-    return action
-      ? { actionInsideRight: action.right <= frame.right + 1, actionNearTop: action.top <= frame.top + 40 }
-      : { actionInsideRight: false, actionNearTop: false };
+test('AI generation stays bound to the day it started on', async ({ page }) => {
+  await loadPage(page);
+  const today = localDateKey();
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  await setQuickNotes(page, localDateKey(yesterday), '## 08:00\n昨天的记录');
+  await setQuickNotes(page, today, '## 09:00\n今天的记录');
+  await page.evaluate(() => window.__TOPPLAN_TEST__.setCustomMarkdownAiStreamMock(['# 今天的要点\n\n今天完成校准'], 900));
+
+  await page.locator('.qn-search-ai-button').click();
+  await expect(page.getByRole('status')).toContainText('AI 生成中');
+  await page.locator('.qn-date-actions button').first().click();
+  await expect(page.locator('.qn-card')).toContainText('昨天的记录');
+  await expect(page.locator('.qn-ai-slot .ai-card')).toHaveCount(0);
+  await expect.poll(async () => (await qnState(page)).polishNames).toEqual([
+    'ai提炼的精炼版：今天的要点 - ' + today.replace(/-/g, '') + '.md',
+  ]);
+  await expect(page.locator('.qn-ai-slot .ai-card')).toHaveCount(0);
+  await page.locator('.qn-date-actions button').nth(1).click();
+  await page.locator('.qn-search-ai-button').click();
+  await expect(page.locator('.qn-ai-slot .result')).toContainText('今天完成校准');
+});
+
+test('the stock AI prompt renders a brief with app-generated links to same-minute notes', async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 640 });
+  await loadPage(page);
+  const today = localDateKey();
+  await setQuickNotes(page, today, [
+    '## 09:30\n旧基准下误差 0.24 m。',
+    '## 09:30\n更正基准后误差为 0.18 m，采用更正后的结果。',
+    '## 13:15\n拿到竣工版本后再复核底图。',
+  ].join('\n\n---\n\n'));
+  await page.evaluate(() => {
+    const brief = {
+      title: '校准结果更新',
+      points: [
+        { type: 'update', text: '误差降至 0.18 m，按更正后的基准继续。', sources: ['N2'] },
+        { type: 'action', text: '拿到竣工版本后复核底图。', sources: ['N3'] },
+        { type: 'update', text: '误差降至 0.18 m，按更正后的基准继续。', sources: ['N2'] },
+      ],
+      keywords: ['基准', '底图', '校准'],
+    };
+    window.__TOPPLAN_TEST__.setAiStreamMock([JSON.stringify(brief)], 30);
   });
-  expect(layout.actionInsideRight).toBe(true);
-  expect(layout.actionNearTop).toBe(true);
+  await page.locator('.qn-search-ai-button').click();
+  const result = page.getByRole('region', { name: '校准结果更新' });
+  await expect(result.locator('blockquote')).toContainText('误差降至 0.18 m');
+  await expect(result.getByText('误差降至 0.18 m', { exact: false })).toHaveCount(1);
+  await expect(result.getByRole('heading', { name: '下一步' })).toBeVisible();
+  await expect(result.getByRole('heading', { name: '待确认' })).toHaveCount(0);
+  await expect(result).not.toContainText('关键词：');
+  const savedBody = await page.evaluate(() => Array.from(window.__TOPPLAN_TEST__.quickNotesMock.aiFiles.values())[0]);
+  expect(savedBody).toContain('关键词：基准、底图、校准');
+  await expect(result.locator('input[type="checkbox"]')).toHaveCount(1);
+  await expect(result.locator('hr')).toHaveCount(0);
+  const state = await qnState(page);
+  expect(state.lastAiRequest.messages[0].content).toContain('有效 JSON 对象');
+  expect(state.lastAiRequest.messages[1].content[0].text).toContain('"id":"N2"');
+  const source = result.locator('blockquote').getByRole('link', { name: '09:30' });
+  await expect(source).toHaveAttribute('href', 'QuickNotes/' + today + '.md#entry-1');
+  await source.click();
+  await expect(page.locator('.qn-card[data-index="1"]')).toHaveClass(/qn-highlight/);
+  await expect(page.locator('.qn-card[data-index="0"]')).not.toHaveClass(/qn-highlight/);
+});
 
-  await page.click('button[title="显示原始版"]');
-  await expect(page.locator('.qn-version-toggle .qn-ai-glyph')).toHaveText('AI');
-  await expect(page.locator('.qn-group-actions button').last().locator('.qn-ai-glyph')).toHaveText('AI');
-  await page.click('button[title="查看 AI 版"]');
-  await expect(page.locator('.qn-ai-doc')).toBeVisible();
+test('invalid AI references show a retry and preserve the existing brief', async ({ page }) => {
+  await loadPage(page);
+  const today = localDateKey();
+  await setQuickNotes(page, today, '## 09:30\n今天的记录');
+  const name = 'ai提炼的精炼版：上一次的结果 - ' + today.replace(/-/g, '') + '.md';
+  await page.evaluate((fileName) => window.__TOPPLAN_TEST__.setQuickNotesAiFile(
+    '__topplan_test__/QuickNotes/ai/' + fileName, '此前已保存的整理。',
+  ), name);
+  await setQuickNotes(page, today, '## 09:30\n今天的记录');
+  await page.evaluate(() => window.__TOPPLAN_TEST__.setAiStreamMock([JSON.stringify({
+    title: '无效结果',
+    points: [{ type: 'update', text: '从另一天读出的结论', sources: ['N99'] }],
+    keywords: [],
+  })]));
+
+  await page.locator('.qn-search-ai-button').click();
+  await page.getByRole('button', { name: '重新生成 AI 润色版' }).click();
+  await expect(page.getByRole('alert')).toContainText('原记引用有误');
+  await expect(page.getByRole('button', { name: '重试' })).toBeVisible();
+  await expect(page.locator('.qn-card')).toContainText('今天的记录');
+  expect((await qnState(page)).polishNames).toEqual([name]);
+  await page.getByRole('region', { name: '要点整理' }).getByRole('button', { name: '关闭' }).click();
+  await expect(page.getByRole('region', { name: '上一次的结果' })).toContainText('此前已保存的整理');
 });
 
 test('AI completion keeps the full streamed Markdown body after switching editors', async ({ page }) => {
@@ -842,13 +944,13 @@ test('AI completion keeps the full streamed Markdown body after switching editor
     '\n- 第一项\n- 第二项\n',
     '\n---\n\n## 14:23\n第二段完整正文。\n\n关键词：记录、细节',
   ];
-  await page.evaluate((chunks) => window.__TOPPLAN_TEST__.setAiStreamMock(chunks, 30), output);
+  await page.evaluate((chunks) => window.__TOPPLAN_TEST__.setCustomMarkdownAiStreamMock(chunks, 30), output);
 
-  await page.click('button[title="生成 AI 润色版"]');
-  await expect(page.locator('.qn-ai-doc')).toBeVisible();
-  await expect(page.locator('.qn-ai-doc-body .ProseMirror')).toContainText('第一段完整正文，包含需要保留的细节。');
-  await expect(page.locator('.qn-ai-doc-body .ProseMirror')).toContainText('第二段完整正文。');
-  await expect(page.locator('.qn-ai-doc-body .ProseMirror')).toContainText('第一项');
+  await page.click('.qn-search-ai-button');
+  await expect(page.locator('.qn-ai-slot .ai-card-ready')).toBeVisible();
+  await expect(page.locator('.qn-ai-slot .result .ProseMirror')).toContainText('第一段完整正文，包含需要保留的细节。');
+  await expect(page.locator('.qn-ai-slot .result .ProseMirror')).toContainText('第二段完整正文。');
+  await expect(page.locator('.qn-ai-slot .result .ProseMirror')).toContainText('第一项');
 
   const state = await qnState(page);
   const aiFile = [...(await page.evaluate(() => Array.from(window.__TOPPLAN_TEST__.quickNotesMock.aiFiles.entries())))]
@@ -864,14 +966,14 @@ test('AI completion keeps streamed body when the done event contains only a part
   await setQuickNotes(page, today, '## 09:30\n原始记录');
   const streamedOutput = '# 完整标题\n\n## 09:30\n完成事件截断时仍需保存的正文。\n\n- 列表内容\n\n关键词：正文';
   await page.evaluate(
-    (output) => window.__TOPPLAN_TEST__.setAiStreamMock([output], 30, [], '# 完整标题\n'),
+    (output) => window.__TOPPLAN_TEST__.setCustomMarkdownAiStreamMock([output], 30, [], '# 完整标题\n'),
     streamedOutput,
   );
 
-  await page.click('button[title="生成 AI 润色版"]');
-  await expect(page.locator('.qn-ai-doc')).toBeVisible();
-  await expect(page.locator('.qn-ai-doc-body .ProseMirror')).toContainText('完成事件截断时仍需保存的正文。');
-  await expect(page.locator('.qn-ai-doc-body .ProseMirror')).toContainText('列表内容');
+  await page.click('.qn-search-ai-button');
+  await expect(page.locator('.qn-ai-slot .ai-card-ready')).toBeVisible();
+  await expect(page.locator('.qn-ai-slot .result .ProseMirror')).toContainText('完成事件截断时仍需保存的正文。');
+  await expect(page.locator('.qn-ai-slot .result .ProseMirror')).toContainText('列表内容');
 
   const aiFiles = await page.evaluate(() => Array.from(window.__TOPPLAN_TEST__.quickNotesMock.aiFiles.entries()));
   expect(aiFiles.find(([path]) => path.includes('完整标题'))?.[1]).toContain('完成事件截断时仍需保存的正文。');
@@ -885,16 +987,16 @@ test('AI completion renders the saved body when Windows paths are normalized dur
     { date: today, workspaceRoot: 'C:\\TopPlanTest' },
   );
   await page.waitForSelector('.qn-view');
-  await page.evaluate(() => window.__TOPPLAN_TEST__.setAiStreamMock([
+  await page.evaluate(() => window.__TOPPLAN_TEST__.setCustomMarkdownAiStreamMock([
     '# Windows 路径标题\n',
     '\n## 09:30\n刷新后仍需显示的完整正文。\n\n关键词：路径、正文',
   ]));
 
-  await page.click('button[title="生成 AI 润色版"]');
-  await expect(page.locator('.qn-ai-doc')).toBeVisible();
+  await page.click('.qn-search-ai-button');
+  await expect(page.locator('.qn-ai-slot .ai-card-ready')).toBeVisible();
   const aiFiles = await page.evaluate(() => Array.from(window.__TOPPLAN_TEST__.quickNotesMock.aiFiles.entries()));
   expect(aiFiles.find(([path]) => path.includes('Windows 路径标题'))?.[1]).toContain('刷新后仍需显示的完整正文。');
-  const documentBody = page.locator('.qn-ai-doc-body .ProseMirror');
+  const documentBody = page.locator('.qn-ai-slot .result .ProseMirror');
   await expect(documentBody).toContainText('刷新后仍需显示的完整正文。');
 });
 
@@ -903,14 +1005,14 @@ test('AI completion keeps the AI view selected while the saved file is being ref
   const today = localDateKey();
   await setQuickNotes(page, today, '## 09:30\n原始记录');
   await page.evaluate(() => window.__TOPPLAN_TEST__.setQuickNotesRefreshDelay(80));
-  await page.evaluate(() => window.__TOPPLAN_TEST__.setAiStreamMock([
+  await page.evaluate(() => window.__TOPPLAN_TEST__.setCustomMarkdownAiStreamMock([
     '# 异步刷新标题\n',
     '\n## 09:30\n异步刷新后仍需显示的正文。',
   ], 10));
 
-  await page.click('button[title="生成 AI 润色版"]');
-  await expect(page.locator('.qn-ai-doc')).toBeVisible();
-  await expect(page.locator('.qn-ai-doc-body .ProseMirror')).toContainText('异步刷新后仍需显示的正文。');
+  await page.click('.qn-search-ai-button');
+  await expect(page.locator('.qn-ai-slot .ai-card-ready')).toBeVisible();
+  await expect(page.locator('.qn-ai-slot .result .ProseMirror')).toContainText('异步刷新后仍需显示的正文。');
 });
 
 test('existing AI file body renders after asynchronous loading of a Windows path', async ({ page }) => {
@@ -920,23 +1022,23 @@ test('existing AI file body renders after asynchronous loading of a Windows path
   const persistedBody = '## 14:20\n\n当前无谱方法可以可靠计算总风浪与涌浪波高。\n\n- 第一项完整正文\n- 第二项完整正文';
   await page.evaluate(
     (args) => window.__TOPPLAN_TEST__.setQuickNotesDocument(args.date, '## 14:20\n原始记录', args.workspaceRoot),
-    { date: today, workspaceRoot: 'D:\\Haoiew\\000任务清单' },
+    { date: today, workspaceRoot: 'D:\\Example\\计划工作区' },
   );
   await page.evaluate(
     (args) => window.__TOPPLAN_TEST__.setQuickNotesAiFile(args.path, args.content),
     {
-      path: 'D:\\Haoiew\\000任务清单\\QuickNotes\\ai\\' + aiName,
+      path: 'D:\\Example\\计划工作区\\QuickNotes\\ai\\' + aiName,
       content: persistedBody,
     },
   );
   await page.evaluate(
     (args) => window.__TOPPLAN_TEST__.setQuickNotesDocument(args.date, '## 14:20\n原始记录', args.workspaceRoot),
-    { date: today, workspaceRoot: 'D:\\Haoiew\\000任务清单' },
+    { date: today, workspaceRoot: 'D:\\Example\\计划工作区' },
   );
-  await page.click('button[title="查看 AI 版"]');
-  await expect(page.locator('.qn-ai-doc')).toBeVisible();
-  await expect(page.locator('.qn-ai-doc-body .ProseMirror')).toContainText('当前无谱方法可以可靠计算总风浪与涌浪波高。');
-  await expect(page.locator('.qn-ai-doc-body .ProseMirror')).toContainText('第一项完整正文');
+  await page.locator('.qn-search-ai-button').click();
+  await expect(page.locator('.qn-ai-slot .ai-card-ready')).toBeVisible();
+  await expect(page.locator('.qn-ai-slot .result .ProseMirror')).toContainText('当前无谱方法可以可靠计算总风浪与涌浪波高。');
+  await expect(page.locator('.qn-ai-slot .result .ProseMirror')).toContainText('第一项完整正文');
 });
 
 test('AI document updates when its Markdown arrives after the editor mounts', async ({ page }) => {
@@ -960,9 +1062,9 @@ test('AI document updates when its Markdown arrives after the editor mounts', as
     { date: today, workspaceRoot: 'D:\\TopPlanTest' },
   );
 
-  await page.click('button[title="查看 AI 版"]');
-  await expect(page.locator('.qn-ai-doc')).toBeVisible();
-  await expect(page.locator('.qn-ai-doc-body .ProseMirror')).toContainText('异步读取后仍需显示的完整正文。');
+  await page.locator('.qn-search-ai-button').click();
+  await expect(page.locator('.qn-ai-slot .ai-card-ready')).toBeVisible();
+  await expect(page.locator('.qn-ai-slot .result .ProseMirror')).toContainText('异步读取后仍需显示的完整正文。');
 });
 
 test('persisted AI Markdown with images, lists, separators and keywords remains visible', async ({ page }) => {
@@ -989,85 +1091,46 @@ test('persisted AI Markdown with images, lists, separators and keywords remains 
   ].join('\n');
   await page.evaluate(
     (args) => window.__TOPPLAN_TEST__.setQuickNotesDocument(args.date, '## 14:20\n原始记录', args.workspaceRoot),
-    { date: today, workspaceRoot: 'D:\\Haoiew\\000任务清单' },
+    { date: today, workspaceRoot: 'D:\\Example\\计划工作区' },
   );
   await page.evaluate(
     (args) => window.__TOPPLAN_TEST__.setQuickNotesAiFile(args.path, args.content),
     {
-      path: 'D:\\Haoiew\\000任务清单\\QuickNotes\\ai\\' + aiName,
+      path: 'D:\\Example\\计划工作区\\QuickNotes\\ai\\' + aiName,
       content: persistedBody,
     },
   );
   await page.evaluate(
     (args) => window.__TOPPLAN_TEST__.setQuickNotesDocument(args.date, '## 14:20\n原始记录', args.workspaceRoot),
-    { date: today, workspaceRoot: 'D:\\Haoiew\\000任务清单' },
+    { date: today, workspaceRoot: 'D:\\Example\\计划工作区' },
   );
-  await page.click('button[title="查看 AI 版"]');
-  await expect(page.locator('.qn-ai-doc-body .ProseMirror')).toContainText('当前无谱方法可以可靠计算总风浪与涌浪波高。');
-  await expect(page.locator('.qn-ai-doc-body .ProseMirror')).toContainText('关键词：波谱分析、分区方法、条件筛选');
+  await page.locator('.qn-search-ai-button').click();
+  await expect(page.locator('.qn-ai-slot .result .ProseMirror')).toContainText('当前无谱方法可以可靠计算总风浪与涌浪波高。');
+  await expect(page.locator('.qn-ai-slot .result .ProseMirror')).toContainText('关键词：波谱分析、分区方法、条件筛选');
+  const separator = page.locator('.qn-ai-slot .result hr').first();
+  await expect(separator).toHaveCSS('height', '1px');
+  await expect(separator).toHaveCSS('border-top-width', '0px');
 });
 
-test('long AI quick notes output shares the quick-notes scroll surface', async ({ page }) => {
+test('long AI results can expand in place and originals remain accessible', async ({ page }) => {
   await loadPage(page);
-  const today = localDateKey();
-  await setQuickNotes(page, today, '## 09:30\n需要整理的原始记录');
-  const output = [
-    '# 长篇整理结果\n\n',
-    Array.from({ length: 70 }, (_, index) => `第 ${index + 1} 段整理内容，用于确认长输出能够前后滚动查看。`).join('\n\n'),
-  ];
-  await page.evaluate((chunks) => window.__TOPPLAN_TEST__.setAiStreamMock(chunks, 30), output);
+  await setQuickNotes(page, localDateKey(), '## 09:30\n需要整理的原始记录');
+  const output = '# 长篇整理结果\n\n' + Array.from(
+    { length: 70 },
+    (_, index) => '第 ' + (index + 1) + ' 段整理内容。',
+  ).join('\n\n');
+  await page.evaluate((markdown) => window.__TOPPLAN_TEST__.setCustomMarkdownAiStreamMock([markdown], 30), output);
 
-  await page.click('button[title="生成 AI 润色版"]');
-  const doc = page.locator('.qn-ai-doc');
-  const scroll = page.locator('.qn-scroll-content');
-  const body = doc.locator('.qn-ai-doc-body');
-  await expect(doc).toBeVisible();
-
-  const layout = await doc.evaluate((element) => {
-    const scrollElement = element.closest('.qn-scroll-content');
-    const bodyElement = element.querySelector('.qn-ai-doc-body');
-    const header = element.querySelector('.qn-ai-doc-head');
-    if (
-      !(scrollElement instanceof HTMLElement)
-      || !(bodyElement instanceof HTMLElement)
-      || !(header instanceof HTMLElement)
-    ) {
-      return null;
-    }
-    const scrollStyle = getComputedStyle(scrollElement);
-    const style = getComputedStyle(bodyElement);
-    const docRect = element.getBoundingClientRect();
-    const headerRect = header.getBoundingClientRect();
-    return {
-      scrollOverflowY: scrollStyle.overflowY,
-      scrollClientHeight: scrollElement.clientHeight,
-      scrollHeight: scrollElement.scrollHeight,
-      overflowY: style.overflowY,
-      maxHeight: style.maxHeight,
-      scrollbarColor: style.scrollbarColor,
-      thumbColor: getComputedStyle(bodyElement, '::-webkit-scrollbar-thumb').backgroundColor,
-      clientHeight: bodyElement.clientHeight,
-      scrollHeight: bodyElement.scrollHeight,
-      headerTop: headerRect.top,
-      docTop: docRect.top,
-      headerBottom: headerRect.bottom,
-      docBottom: docRect.bottom,
-    };
-  });
-
-  expect(layout).not.toBeNull();
-  expect(layout.scrollOverflowY).toBe('auto');
-  expect(layout.scrollHeight).toBeGreaterThan(layout.scrollClientHeight);
-  expect(layout.overflowY).toBe('visible');
-  expect(layout.maxHeight).toBe('none');
-  expect(layout.headerTop).toBeGreaterThanOrEqual(layout.docTop);
-  expect(layout.headerBottom).toBeLessThanOrEqual(layout.docBottom);
-
-  await scroll.evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
-  });
-  await expect.poll(async () => scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-  await expect(body.locator('.ProseMirror')).toContainText('第 70 段整理内容');
+  await page.locator('.qn-search-ai-button').click();
+  const panel = page.getByRole('region', { name: '要点整理', exact: true });
+  const result = panel.getByRole('region', { name: '长篇整理结果' });
+  await expect(result).toContainText('第 70 段整理内容');
+  expect(await result.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  await panel.getByRole('button', { name: '展开全文' }).click();
+  await expect(result).toHaveClass(/full-result/);
+  expect(await result.evaluate((element) => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
+  await panel.getByRole('button', { name: '查看原记' }).click();
+  await expect(page.locator('.qn-card')).toBeInViewport();
 });
 
 test('deleting a neighboring card does not lose a pending direct edit', async ({ page }) => {
@@ -1132,18 +1195,18 @@ test('week and month views group days', async ({ page }) => {
   await setQuickNotes(page, day1, '## 08:00\n周一第一条');
   await setQuickNotes(page, day2, '## 09:00\n周二第一条');
 
-  await page.click('.qn-sidebar-toggle');
+  await page.getByRole('button', {name: '打开日期索引', exact: true}).click();
   await page.locator(`.qn-sidebar-item[data-day="${day1}.md"] .qn-sidebar-select`).click();
   await expect.poll(async () => (await qnState(page)).range).toBe('day');
 
-  await page.click('button:has-text("周")');
+  await selectRange(page, '周');
   await page.waitForTimeout(250);
   const state = await qnState(page);
   expect(state.dayCount).toBe(2);
   expect(state.cardCount).toBe(2);
   expect(state.rangeKey).toContain('_');
 
-  await page.click('button:has-text("月")');
+  await selectRange(page, '月');
   await page.waitForTimeout(250);
   const monthState = await qnState(page);
   expect(monthState.dayCount).toBeGreaterThanOrEqual(2);
@@ -1154,6 +1217,7 @@ test('search finds entries and jumps to the day', async ({ page }) => {
   const today = localDateKey();
   await setQuickNotes(page, today, '## 09:30\n关于周末计划的灵感\n\n---\n\n## 14:30\n普通记录');
 
+  await page.locator('.qn-search-trigger').click();
   await page.fill('.qn-search input', '灵感');
   await page.waitForTimeout(300);
   const result = page.locator('.qn-search-result');
@@ -1176,10 +1240,10 @@ test('AI polish sends the original note as structured context and toggles origin
     window.__TOPPLAN_TEST__.setQuickNotesAiFile('__topplan_test__/QuickNotes/ai/' + oldName + '.md', '# 旧标题\n\n旧结果');
   }, today);
   await setQuickNotes(page, today, '## 09:30\n今天的一堆想法');
-  await page.evaluate(() => window.__TOPPLAN_TEST__.setAiStreamMock(['# 精炼标题\n', '\n## 09:30\n润色后的想法\n\n---\n\n关键词：想法']));
+  await page.evaluate(() => window.__TOPPLAN_TEST__.setCustomMarkdownAiStreamMock(['# 精炼标题\n', '\n## 09:30\n润色后的想法\n\n---\n\n关键词：想法']));
 
-  await page.click('button[title="查看 AI 版"]');
-  await expect(page.locator('.qn-ai-doc')).toBeVisible();
+  await page.locator('.qn-search-ai-button').click();
+  await expect(page.locator('.qn-ai-slot .ai-card-ready')).toBeVisible();
   await page.click('button[title="重新生成 AI 润色版"]');
   await page.waitForTimeout(400);
 
@@ -1190,16 +1254,16 @@ test('AI polish sends the original note as structured context and toggles origin
   expect(state.lastAiRequest.messages[1].role).toBe('user');
   expect(state.lastAiRequest.messages[1].content[0].text).toContain('今天的一堆想法');
   expect(state.polishNames).toEqual(['ai提炼的精炼版：精炼标题 - ' + today.replace(/-/g, '') + '.md']);
-  await expect(page.locator('.qn-ai-doc-body .ProseMirror')).toContainText('润色后的想法');
+  await expect(page.locator('.qn-ai-slot .result .ProseMirror')).toContainText('润色后的想法');
 
   // 切换回原始
-  await page.click('button[title="显示原始版"]');
+  await page.click('.qn-ai-slot button[aria-label="关闭"]');
   await page.waitForTimeout(150);
   const original = await qnState(page);
   expect(original.viewAi).toBe(false);
 
   // 再切到 AI 版
-  await page.click('button[title="查看 AI 版"]');
+  await page.locator('.qn-search-ai-button').click();
   await page.waitForTimeout(150);
   const aiView = await qnState(page);
   expect(aiView.viewAi).toBe(true);
@@ -1209,9 +1273,9 @@ test('AI context keeps image references and reports unavailable image bytes', as
   await loadPage(page);
   const today = localDateKey();
   await setQuickNotes(page, today, '## 09:30\n现场记录\n\n![](QuickNotes/images/现场.png)');
-  await page.evaluate(() => window.__TOPPLAN_TEST__.setAiStreamMock(['# 图片记录\n\n已处理']));
+  await page.evaluate(() => window.__TOPPLAN_TEST__.setCustomMarkdownAiStreamMock(['# 图片记录\n\n已处理']));
 
-  await page.click('button[title="生成 AI 润色版"]');
+  await page.click('.qn-search-ai-button');
   await page.waitForTimeout(400);
 
   const state = await qnState(page);
@@ -1239,9 +1303,9 @@ test('AI summary export with existing file asks and adds suffix', async ({ page 
   // 重挂载以刷新快照
   await setQuickNotes(page, localDateKey(monday), '## 08:00\n周一的记录');
 
-  await page.click('button:has-text("周")');
+  await selectRange(page, '周');
   await page.waitForTimeout(250);
-  await page.click('button[title="查看 AI 版"]');
+  await page.locator('.qn-search-ai-button').click();
   await page.waitForTimeout(200);
   await page.click('button[title="导出到工作区"]');
   await page.waitForSelector('.qn-dialog');

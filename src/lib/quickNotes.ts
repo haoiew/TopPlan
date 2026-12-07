@@ -1,3 +1,5 @@
+import { readMarkdownFileIfExists, tryWriteMarkdownFile } from './tauriClient';
+import { fencedCodeLines, quickNoteTaskMarkers } from './markdownView';
 // 随手记数据模型与解析工具。
 // 与 markdownView.ts 风格一致，独立实现，不依赖主编辑器逻辑。
 //
@@ -178,8 +180,9 @@ export function splitEntries(markdown: string): QuickNoteEntry[] {
     });
   };
 
-  for (const line of lines) {
-    if (ENTRY_SEPARATOR_RE.test(line)) {
+  const fenced = fencedCodeLines(lines);
+  for (const [index, line] of lines.entries()) {
+    if (!fenced.has(index) && ENTRY_SEPARATOR_RE.test(line)) {
       flush();
     } else {
       block.push(line);
@@ -188,6 +191,11 @@ export function splitEntries(markdown: string): QuickNoteEntry[] {
   flush();
 
   return entries;
+}
+
+export function quickNoteTaskProgress(lines: string[]) {
+  const tasks = quickNoteTaskMarkers(lines.join('\n'));
+  return { total: tasks.length, checked: tasks.filter((task) => task.checked).length };
 }
 
 /** 将条目序列重组为每日文件内容（条目间以空行 + --- 分隔）。 */
@@ -200,10 +208,9 @@ export function joinEntries(entries: QuickNoteEntry[]): string {
 
 /** 正文中单独成行的 --- 转义为 - - -（防止与条目分隔符冲突）。 */
 export function escapeSeparatorLine(markdown: string): string {
-  return markdown
-    .split(/\r?\n/)
-    .map((line) => (ENTRY_SEPARATOR_RE.test(line) ? line.replace(/---/, '- - -') : line))
-    .join('\n');
+  const lines = markdown.split(/\r?\n/);
+  const fenced = fencedCodeLines(lines);
+  return lines.map((line, index) => (!fenced.has(index) && ENTRY_SEPARATOR_RE.test(line) ? line.replace(/---/, '- - -') : line)).join('\n');
 }
 
 /** 追加一条新条目到每日文件内容。 */
@@ -215,6 +222,16 @@ export function appendEntry(markdown: string, entryText: string, now: Date): str
   const base = body.trimEnd();
   const next = base ? `${base}\n\n---\n\n${newEntry}\n` : `${newEntry}\n`;
   return title ? withDocumentTitle(next, title) : next;
+}
+
+/** Rebase an append on the latest file contents if another window wrote first. */
+export async function appendQuickNoteFile(path: string, text: string, now: Date): Promise<string> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const current = (await readMarkdownFileIfExists(path)) ?? '';
+    const next = appendEntry(current, text, now);
+    if (await tryWriteMarkdownFile(path, next, current)) return next;
+  }
+  throw new Error('Markdown file kept changing during capture: ' + path);
 }
 
 /** 替换第 index 条条目的正文，同时保留系统维护的时间标题。 */
@@ -405,20 +422,16 @@ export function extractAiTitle(output: string): { title: string | null; body: st
   return { title: title || null, body };
 }
 
-/** 从 AI 输出文本中解析关键词行（末尾 `---` 后的 `关键词：xxx、yyy`）。 */
+/** 解析 AI 文末独立的关键词段，兼容旧版前置分隔线。 */
 export function extractAiKeywords(output: string): { keywords: string[] | null; body: string } {
-  const parts = output.split(/\r?\n\s*---\s*\r?\n/);
-  if (parts.length < 2) {
-    return { keywords: null, body: output.trim() };
-  }
-  const keywordBlock = parts[parts.length - 1].trim();
-  const match = keywordBlock.match(/^关键词[:：]\s*(.+)$/);
-  if (!match) {
+  const contents = output.trim();
+  const match = contents.match(/(?:\r?\n[ \t]*---\s*\r?\n|\r?\n[ \t]*\r?\n)关键词[:：][ \t]*(.+)$/);
+  if (!match || match.index === undefined) {
     return { keywords: null, body: output.trim() };
   }
   const keywords = match[1]
     .split(/[,，、;；]/)
     .map((keyword) => keyword.trim())
     .filter(Boolean);
-  return { keywords: keywords.length ? keywords : null, body: parts.slice(0, -1).join('\n\n---\n\n').trim() };
+  return { keywords: keywords.length ? keywords : null, body: contents.slice(0, match.index).trim() };
 }

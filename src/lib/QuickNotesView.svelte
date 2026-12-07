@@ -8,27 +8,25 @@
     Check,
     Clock3,
     Code,
-    FileDown,
     Hash,
-    Image as ImageIcon,
     Italic,
     List,
     ListOrdered,
     LocateFixed,
     Pencil,
-    RotateCw,
     Search,
     Send,
     Sparkles,
+    SquareCheck,
     Strikethrough,
     Trash2,
-    Type,
     X,
   } from '@lucide/svelte';
   import type { AppSettings } from '../types';
   import {
     aiFileRangeKey,
     appendEntry,
+    appendQuickNoteFile,
     aiFileTitle,
     dateFileName,
     dateKey,
@@ -46,13 +44,21 @@
     sanitizeFileNamePart,
     setQuickNoteTitle,
     splitEntries,
+    quickNoteTaskProgress,
     summaryFileName,
     type QuickNoteEntry,
     type QuickNoteRange,
   } from './quickNotes';
   import { parseMarkdownImageDestination } from './markdownView';
+  import {
+    QUICK_NOTES_BRIEF_FORMAT,
+    quickNotesBriefContext,
+    quickNotesBriefSources,
+    renderQuickNotesBrief,
+  } from './quickNotesAi';
   import { createPasteAwareCtrlEnterShortcut } from './quickNoteShortcuts';
   import RichMarkdownEditor from './RichMarkdownEditor.svelte';
+  import QuickNotesAiPanel from './QuickNotesAiPanel.svelte';
   import {
     callAiStream,
     cancelAiGeneration,
@@ -147,10 +153,6 @@
     return polishContents.has(normalizePath(path));
   }
 
-  function getPolishContent(path: string | null | undefined): string {
-    return path ? polishContents.get(normalizePath(path)) ?? '' : '';
-  }
-
   export function getTestState(): unknown {
     return {
       range,
@@ -192,22 +194,77 @@
   let polishContents = new Map<string, string>();
   let searchQuery = '';
   let newEntryText = '';
+  let currentDraftKey = '';
+  let rangeMenuOpen = false;
+  let searchOpen = false;
+  let searchInput: HTMLInputElement;
+  let previewDraft = true;
+  const dayDrafts = new Map<string, string>();
+  $: restoreComposerDraft(range === 'day' ? dateKey(refDate) : '');
+
+  function restoreComposerDraft(key: string): void {
+    if (key === currentDraftKey) return;
+    if (currentDraftKey && newEntryText) dayDrafts.set(currentDraftKey, newEntryText);
+    else dayDrafts.delete(currentDraftKey);
+    currentDraftKey = key;
+    formatMenuOpen = false;
+    previewDraft = true;
+    newEntryText = dayDrafts.get(key) ?? '';
+  }
+
+  function clearSubmittedDraft(key: string, submitted: string): void {
+    if (currentDraftKey === key) {
+      if (newEntryText.trim() === submitted) {
+        newEntryText = '';
+        previewDraft = true;
+        formatMenuOpen = false;
+      }
+    } else if (dayDrafts.get(key)?.trim() === submitted) {
+      dayDrafts.delete(key);
+    }
+  }
   let searchResults: SearchResult[] | null = null;
   let searching = false;
   let formatMenuOpen = false;
+  const formats = [
+    { label: 'noteFormatTag', icon: Hash, apply: () => composerEditor?.insertText('#') },
+    { label: 'noteFormatBullet', icon: List, apply: () => composerEditor?.toggleBulletList() },
+    { label: 'noteFormatNumber', icon: ListOrdered, apply: () => composerEditor?.toggleOrderedList() },
+    { label: 'noteFormatTask', icon: SquareCheck, apply: () => composerEditor?.toggleTaskList() },
+    { label: 'noteFormatBold', icon: Bold, apply: () => composerEditor?.toggleBold() },
+    { label: 'noteFormatItalic', icon: Italic, apply: () => composerEditor?.toggleItalic() },
+    { label: 'noteFormatStrike', icon: Strikethrough, apply: () => composerEditor?.toggleStrike() },
+    { label: 'noteFormatCode', icon: Code, apply: () => composerEditor?.toggleCode() },
+  ];
+
+  async function applyComposerFormat(apply: () => void): Promise<void> {
+    if (previewDraft) {
+      previewDraft = false;
+      await tick();
+    }
+    apply();
+  }
+
   let imageInputBusy = false;
   let viewAi = false;
   let showingAiDocument = false;
   let activeSummary: QuickNoteSummaryInfo | null = null;
   let aiKind: 'polish' | 'summary' = 'polish';
   let aiState: 'idle' | 'streaming' = 'idle';
+  type AiTarget = {
+    workspace: string;
+    notesRoot: string;
+    folder: string | null;
+    key: string;
+  };
+  let aiTarget: AiTarget | null = null;
+  let aiBriefSources: ReturnType<typeof quickNotesBriefSources> | null = null;
+  let aiInView = false;
   let streamText = '';
   let activeAiContent = '';
   let thinkingText = '';
-  let thinkingWaitingForNextSentence = false;
   let aiFinalizing = false;
   let aiError: string | null = null;
-  let skippedAiImages: string[] = [];
   let generationId = '';
   type AiProgress = {
     inputTokens: number;
@@ -227,7 +284,7 @@
   let scrollFadeFrame: number | null = null;
   let quickNotesScrollbarOpacity = 0;
   let quickNotesScrollbarVisible = false;
-  let thinkingPreviewRef: HTMLSpanElement | null = null;
+  let aiPanelRef: HTMLDivElement | null = null;
   let composerEditor: RichMarkdownEditor | null = null;
   let editingDayName: string | null = null;
   let titleDraft = '';
@@ -237,18 +294,22 @@
   let overflowingSidebarTitles = new Set<string>();
   let sidebarTitleMeasureFrame: number | null = null;
   let cardSaveState = new Map<string, 'saving' | 'saved'>();
-  const pendingCardDrafts = new Map<string, { day: QuickNoteDayInfo; index: number; draft: string }>();
+  let pendingCardDrafts = new Map<string, { day: QuickNoteDayInfo; index: number; draft: string }>();
   const cardSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const cardSaveQueues = new Map<string, Promise<void>>();
+  const cardSaveQueues = new Map<string, Promise<boolean>>();
   const imageCache = new Map<string, string>();
   const imageLoading = new Set<string>();
   let quickNoteImageData: Record<string, string> = {};
 
-  export function focusComposer(): void {
+  async function editComposer(): Promise<void> {
+    previewDraft = false;
+    await tick();
     composerEditor?.focus();
   }
 
   $: quickNotesRoot = settings.quickNotes.folderPath ?? (workspaceRoot ? workspaceRoot + '/QuickNotes' : null);
+  $: currentAiKey = rangeKey(range, refDate);
+  $: aiInView = aiTarget?.workspace === workspaceRoot && aiTarget?.notesRoot === quickNotesRoot && aiTarget?.key === currentAiKey;
   $: rangeLabelText = (() => {
     const { start, end } = quickNoteDateRange(range, refDate);
     if (range === 'day') {
@@ -262,7 +323,7 @@
       const day = activeDayInfo;
       const content = day ? dayContents.get(day.name) ?? '' : '';
       const explicit = day
-        ? (day.polishName ? aiFileTitle(day.polishName) : null) ?? extractQuickNoteTitle(content)
+        ? extractQuickNoteTitle(content)
         : null;
       return explicit ?? rangeLabelText;
     }
@@ -281,7 +342,7 @@
   })();
 
   $: activeDayInfo = range === 'day' ? daysInRange[0] ?? null : null;
-  $: if (activeDayInfo === null || !activeDayInfo.polishPath) {
+  $: if (currentAiKey || quickNotesRoot) {
     viewAi = false;
   }
 
@@ -306,6 +367,11 @@
   }
 
   $: showingAiDocument = range === 'day' ? Boolean(activeDayInfo?.polishPath && viewAi) : Boolean(activeSummary);
+  $: aiButtonExpanded = (aiInView && (aiState === 'streaming' || Boolean(aiError))) || showingAiDocument;
+  $: aiButtonLabel = aiState === 'streaming' ? text.aiGenerating
+    : aiButtonExpanded ? text.quickNotesAiHide
+    : (range === 'day' ? Boolean(activeDayInfo?.polishPath) : summariesInRange.length > 0) ? text.quickNotesAiShow
+    : range === 'day' ? text.quickNotesAiPolish : text.quickNotesAiSummary;
 
   // Keep the editor value reactive to asynchronous file reads, including the
   // case where the read-only editor mounted while its cache was still empty.
@@ -498,7 +564,7 @@
           setPolishContent(nextPolishPath, polishContent);
         }
       } else {
-        await writeMarkdownFile(day.path, nextContent);
+        await writeMarkdownFile(day.path, nextContent, originalContent);
         try {
           if (shouldRenamePolish && oldPolishPath && nextPolishPath && polishContent !== null) {
             await writeMarkdownFile(nextPolishPath, polishContent);
@@ -544,16 +610,16 @@
     }, 3200);
   }
 
-  function resolveAsset(raw: string): string | null {
-    if (!workspaceRoot) {
+  function resolveAsset(raw: string, root = workspaceRoot, notesRoot = quickNotesRoot): string | null {
+    if (!root) {
       return null;
     }
     if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:')) {
       return null;
     }
     const normalized = raw.replace(/\\/g, '/').replace(/^\.\//, '');
-    const workspace = workspaceRoot.replace(/\\/g, '/').replace(/\/$/, '');
-    const quickRoot = (quickNotesRoot ?? '').replace(/\\/g, '/').replace(/\/$/, '');
+    const workspace = root.replace(/\\/g, '/').replace(/\/$/, '');
+    const quickRoot = (notesRoot ?? '').replace(/\\/g, '/').replace(/\/$/, '');
     if (/^[A-Za-z]:\//.test(normalized) || normalized.startsWith('/')) {
       return normalized;
     }
@@ -793,35 +859,44 @@
   }
 
   function handleWindowKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && sidebarOpen && !event.defaultPrevented) {
-      closeSidebar();
-    }
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (rangeMenuOpen) rangeMenuOpen = false;
+    else if (searchOpen) toggleSearch();
+    else if (sidebarOpen) closeSidebar();
   }
+
+  let submittingEntry = false;
 
   async function submitEntry(): Promise<void> {
     const value = newEntryText.trim();
-    if (!value || !workspaceRoot || !quickNotesRoot) {
+    if (submittingEntry || !value || !workspaceRoot || !quickNotesRoot) {
       return;
     }
+    submittingEntry = true;
     try {
+      const draftKey = currentDraftKey;
       const fileName = dateFileName(refDate);
-      const existing = activeDayInfo ? dayContents.get(activeDayInfo.name) ?? '' : '';
-      const next = appendEntry(existing, value, new Date());
       const dayPath = activeDayInfo?.path ?? quickNotesRoot + '/' + fileName;
+      if (!(await settleDayCardSaves(fileName))) return;
+      const existing = dayContents.get(fileName) ?? '';
+      const now = new Date();
       const mock = getTestMock();
       if (mock) {
+        const next = appendEntry(existing, value, now);
         mock.files.set(fileName, next);
         setDayContent(fileName, next);
-        newEntryText = '';
+        clearSubmittedDraft(draftKey, value);
         await refresh();
         return;
       }
-      await writeMarkdownFile(dayPath, next);
+      const next = await appendQuickNoteFile(dayPath, value, now);
       setDayContent(fileName, next);
-      newEntryText = '';
+      clearSubmittedDraft(draftKey, value);
       await refresh();
     } catch (error) {
       setNotify(error instanceof Error ? error.message : String(error));
+    } finally {
+      submittingEntry = false;
     }
   }
 
@@ -829,10 +904,25 @@
     void submitEntry();
   }, () => composerEditor?.insertNewline());
 
+  function toggleSearch(): void {
+    searchOpen = !searchOpen;
+    if (searchOpen) void tick().then(() => searchInput?.focus());
+    else { searchQuery = ''; searchResults = null; }
+  }
+
   function triggerSearchAi(): void {
+    if (aiState === 'streaming') {
+      if (aiInView) aiPanelRef?.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+      return;
+    }
+    if (aiError && aiInView) {
+      aiError = null;
+      return;
+    }
     if (range === 'day') {
       if (activeDayInfo?.polishPath) {
         viewAi = !viewAi;
+        if (viewAi) void revealAiPanel();
       } else {
         void startAi('polish');
       }
@@ -840,9 +930,27 @@
     }
     if (summariesInRange.length > 0) {
       activeSummary = activeSummary ? null : summariesInRange[0];
+      if (activeSummary) void revealAiPanel();
     } else {
       void startAi('summary');
     }
+  }
+
+  function hideAiResult(): void {
+    viewAi = false;
+    activeSummary = null;
+  }
+
+  async function revealAiPanel(): Promise<void> {
+    await tick();
+    aiPanelRef?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function scrollToOriginalNotes(): void {
+    contentRef?.querySelector('.qn-day-group')?.scrollIntoView({
+      block: 'start',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
   }
 
   // Providers do not expose a tokenizer during an active SSE response. Keep
@@ -923,37 +1031,6 @@
       inputEstimated: inputTokens === undefined,
       outputEstimated: outputTokens === undefined,
     };
-  }
-
-  function formatAiTokenCount(value: number, estimated: boolean): string {
-    const locale = settings.language === 'zh' ? 'zh-CN' : 'en-US';
-    void estimated;
-    return value.toLocaleString(locale) + ' ' + text.aiTokenUnit;
-  }
-
-  function appendThinkingText(value: string): void {
-    let next = thinkingText;
-    const sentenceEnd = /[。！？!?；;.\n\r]/;
-    for (const character of value) {
-      if (thinkingWaitingForNextSentence && !/\s/.test(character)) {
-        next = '';
-        thinkingWaitingForNextSentence = false;
-      }
-      next += character;
-      if (sentenceEnd.test(character)) {
-        thinkingWaitingForNextSentence = true;
-      }
-    }
-    thinkingText = next.slice(-2400);
-  }
-
-  function resetThinkingPreview(): void {
-    thinkingText = '';
-    thinkingWaitingForNextSentence = false;
-  }
-
-  function thinkingPreview(value: string): string {
-    return value.replace(/\s+/g, ' ').trim();
   }
 
   function moreCompleteAiOutput(streamed: string, completed: string | undefined): string {
@@ -1044,6 +1121,7 @@
       const dataUrl = await readLocalImageDataUrl(path);
       const relative = await saveComposerImage(dataUrlToBytes(dataUrl), extensionFromPath(path));
       quickNoteImageData = { ...quickNoteImageData, [relative]: dataUrl };
+      await editComposer();
       composerEditor?.insertImage(relative);
     } catch (error) {
       setNotify(error instanceof Error ? error.message : String(error));
@@ -1066,49 +1144,42 @@
     cardSaveState = next;
   }
 
-  async function persistCardDraft(key: string, day: QuickNoteDayInfo, index: number, draft: string): Promise<void> {
-    if (pendingCardDrafts.get(key)?.draft !== draft) {
-      return;
-    }
-    pendingCardDrafts.delete(key);
+  async function persistCardDraft(key: string, day: QuickNoteDayInfo, index: number, draft: string): Promise<boolean> {
+    const pending = pendingCardDrafts.get(key);
+    if (pending?.draft !== draft) return true;
     try {
       const current = dayContents.get(day.name) ?? '';
       const next = replaceEntryAt(current, index, draft.trim());
       const mock = getTestMock();
-      if (mock) {
-        mock.files.set(day.name, next);
-        setDayContent(day.name, next);
-      } else {
-        await writeMarkdownFile(day.path, next);
-        setDayContent(day.name, next);
+      if (mock) mock.files.set(day.name, next);
+      else await writeMarkdownFile(day.path, next, current);
+      setDayContent(day.name, next);
+      if (pendingCardDrafts.get(key) === pending) {
+        pendingCardDrafts.delete(key);
+        pendingCardDrafts = pendingCardDrafts;
+        setCardSaveState(key, 'saved');
+        setTimeout(() => {
+          if (cardSaveState.get(key) === 'saved') setCardSaveState(key, null);
+        }, 1400);
       }
-      await refresh();
-      setCardSaveState(key, 'saved');
-      setTimeout(() => {
-        if (cardSaveState.get(key) === 'saved') {
-          setCardSaveState(key, null);
-        }
-      }, 1400);
+      void refresh().catch(error => setNotify(String(error)));
+      return true;
     } catch (error) {
       setCardSaveState(key, null);
       setNotify(error instanceof Error ? error.message : String(error));
+      return false;
     }
   }
 
-  function flushCardSave(key: string): Promise<void> {
+  function flushCardSave(key: string): Promise<boolean> {
     const pending = pendingCardDrafts.get(key);
-    if (!pending) {
-      return Promise.resolve();
-    }
-    const previous = cardSaveQueues.get(key) ?? Promise.resolve();
-    const task = previous
-      .catch(() => {})
-      .then(() => persistCardDraft(key, pending.day, pending.index, pending.draft));
-    cardSaveQueues.set(key, task);
+    if (!pending) return Promise.resolve(true);
+    const dayName = pending.day.name;
+    const previous = cardSaveQueues.get(dayName) ?? Promise.resolve(true);
+    const task = previous.then(() => persistCardDraft(key, pending.day, pending.index, pending.draft));
+    cardSaveQueues.set(dayName, task);
     void task.finally(() => {
-      if (cardSaveQueues.get(key) === task) {
-        cardSaveQueues.delete(key);
-      }
+      if (cardSaveQueues.get(dayName) === task) cardSaveQueues.delete(dayName);
     });
     return task;
   }
@@ -1116,6 +1187,7 @@
   function scheduleCardSave(day: QuickNoteDayInfo, index: number, draft: string): void {
     const key = cardKey(day.name, index);
     pendingCardDrafts.set(key, { day, index, draft });
+    pendingCardDrafts = pendingCardDrafts;
     setCardSaveState(key, 'saving');
     const oldTimer = cardSaveTimers.get(key);
     if (oldTimer) {
@@ -1140,28 +1212,21 @@
     void flushCardSave(key);
   }
 
-  async function settleCardSave(key: string): Promise<void> {
-    const timer = cardSaveTimers.get(key);
-    if (timer) {
-      clearTimeout(timer);
-      cardSaveTimers.delete(key);
-    }
-    await flushCardSave(key);
-    await (cardSaveQueues.get(key) ?? Promise.resolve());
-  }
-
-  async function settleDayCardSaves(dayName: string): Promise<void> {
+  async function settleDayCardSaves(dayName: string): Promise<boolean> {
     const prefix = dayName + ':';
-    const keys = new Set([
-      ...[...pendingCardDrafts.keys()].filter((key) => key.startsWith(prefix)),
-      ...[...cardSaveQueues.keys()].filter((key) => key.startsWith(prefix)),
-    ]);
-    await Promise.all([...keys].map((key) => settleCardSave(key)));
+    for (const key of pendingCardDrafts.keys()) {
+      if (!key.startsWith(prefix)) continue;
+      const timer = cardSaveTimers.get(key);
+      if (timer) clearTimeout(timer);
+      cardSaveTimers.delete(key);
+      if (!(await flushCardSave(key))) return false;
+    }
+    return (await cardSaveQueues.get(dayName)) ?? true;
   }
 
   async function deleteEntry(day: QuickNoteDayInfo, index: number): Promise<void> {
     try {
-      await settleDayCardSaves(day.name);
+      if (!(await settleDayCardSaves(day.name))) return;
       const current = dayContents.get(day.name) ?? '';
       const next = removeEntryAt(current, index);
       const mock = getTestMock();
@@ -1171,7 +1236,7 @@
         await refresh();
         return;
       }
-      await writeMarkdownFile(day.path, next);
+      await writeMarkdownFile(day.path, next, current);
       setDayContent(day.name, next);
       await refresh();
     } catch (error) {
@@ -1290,57 +1355,52 @@
   }
 
   function jumpToEntry(dayName: string, index: number): void {
-    const date = quickNoteDateFromFileName(dayName);
-    if (!date) {
-      return;
-    }
-    refDate = date;
-    range = 'day';
-    searchResults = null;
-    searchQuery = '';
-    setTimeout(() => {
-      const card = contentRef?.querySelector('.qn-card[data-day="' + dayName + '"][data-index="' + index + '"]');
-      card?.scrollIntoView({ block: 'center' });
-      card?.classList.add('qn-highlight');
-      setTimeout(() => card?.classList.remove('qn-highlight'), 1600);
-    }, 60);
+    void jumpToDay(dayName, 'entry-' + index);
   }
 
-  function jumpToDay(fileName: string, anchor: string | null): void {
+  async function jumpToDay(fileName: string, anchor: string | null): Promise<void> {
     const date = quickNoteDateFromFileName(fileName);
     if (!date) {
       return;
     }
     refDate = date;
     range = 'day';
-    setTimeout(() => {
-      const target = anchor
-        ? contentRef?.querySelector('.qn-card[data-day="' + fileName + '"][data-anchor="' + anchor + '"]')
-        : contentRef?.querySelector('.qn-card[data-day="' + fileName + '"]');
-      target?.scrollIntoView({ block: 'center' });
-      target?.classList.add('qn-highlight');
-      setTimeout(() => target?.classList.remove('qn-highlight'), 1600);
-    }, 60);
+    searchQuery = '';
+    searchResults = null;
+    try {
+      await loadDayContent(fileName);
+    } catch (error) {
+      setNotify(error instanceof Error ? error.message : String(error));
+      return;
+    }
+    await tick();
+    if (range !== 'day' || fileName !== dateFileName(refDate)) return;
+    const cards = [...(contentRef?.querySelectorAll<HTMLElement>('.qn-card') ?? [])];
+    const index = anchor?.startsWith('entry-') ? anchor.slice(6) : null;
+    const target = cards.find((card) => card.dataset.day === fileName
+      && (index !== null ? card.dataset.index === index : !anchor || card.dataset.anchor === anchor));
+    target?.scrollIntoView({ block: 'center' });
+    target?.classList.add('qn-highlight');
+    setTimeout(() => target?.classList.remove('qn-highlight'), 1600);
   }
 
   function handleWindowClick(event: MouseEvent): void {
-    const target = event.target as HTMLElement | null;
-    if (!target?.closest('.qn-composer-format-menu, .qn-composer-format-trigger')) {
-      formatMenuOpen = false;
-    }
-    const link = target?.closest('a[data-qn-link]') as HTMLAnchorElement | null;
-    if (!link) {
+    if (!(event.target instanceof Element)) return;
+    const link = event.target.closest('a[href]');
+    if (!link || !aiPanelRef?.contains(link)) {
       return;
     }
-    const href = link.dataset.qnLink ?? '';
-    const match = href.match(/^QuickNotes\/(\d{4}-\d{2}-\d{2})\.md(?:#(.+))?$/i);
+    const href = link.getAttribute('href') ?? '';
+    const match = href.match(/^QuickNotes\/(\d{4}-\d{2}-\d{2}\.md)(?:#(\d{1,2}-\d{2}|entry-\d+))?$/i);
     if (match) {
       event.preventDefault();
-      jumpToDay(match[1], match[2] ?? null);
+      event.stopPropagation();
+      void jumpToDay(match[1], match[2] ?? null);
       return;
     }
     if (href.startsWith('http://') || href.startsWith('https://')) {
       event.preventDefault();
+      event.stopPropagation();
       void openExternalUrl(href);
     }
   }
@@ -1370,8 +1430,13 @@
     return [...references.values()];
   }
 
-  async function buildMessages(prompt: string, content: string): Promise<AiMessage[]> {
-    const ai = settings.quickNotes.ai;
+  async function buildMessages(
+    prompt: string,
+    content: string,
+    ai: AppSettings['quickNotes']['ai'],
+    target: AiTarget,
+    evidence: string | null,
+  ): Promise<{ messages: AiMessage[]; skipped: string[] }> {
     const references = extractImageReferences(content);
     const skipped: string[] = [];
     const parts: Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }> = [
@@ -1381,9 +1446,9 @@
           '以下是需要严格依据的随手记原文。除非原文明确写出，否则不要补充事实、人物、时间、地点或结论。',
           '请把图片引用与其所在条目对应起来；图片二进制若未提供，只能把它当作不可见的引用，不能臆测图片内容。',
           '',
-          '--- 原文 Markdown 开始 ---',
-          content,
-          '--- 原文 Markdown 结束 ---',
+          evidence ? '以下是带日期、时间和编号的原记（JSON 数组）。content 字段是原文。' : '--- 原文 Markdown 开始 ---',
+          evidence ?? content,
+          evidence ? '带编号原记结束。' : '--- 原文 Markdown 结束 ---',
           '',
           '图片清单：',
           ...(references.length
@@ -1392,9 +1457,9 @@
         ].join('\n'),
       },
     ];
-    if (ai.sendImages && workspaceRoot) {
+    if (ai.sendImages) {
       for (const reference of references) {
-        const resolved = resolveAsset(reference.path);
+        const resolved = resolveAsset(reference.path, target.workspace, target.notesRoot);
         if (!resolved) {
           skipped.push(`${reference.path}（无法定位）`);
           continue;
@@ -1419,76 +1484,88 @@
     } else {
       skipped.push(...references.map((reference) => `${reference.path}（未发送图片）`));
     }
-    skippedAiImages = skipped;
-    if (skipped.length > 0) {
-      setNotify(text.aiImageSkipped + '：' + skipped.join('、'));
-    }
     parts[0] = {
       type: 'text',
       text:
         (parts[0] as { type: 'text'; text: string }).text +
         '\n\n图片发送状态：\n' +
-        (skipped.length ? skipped.map((item) => `- ${item}（未发送图片二进制）`).join('\n') : '- 所有可读取图片均已随请求提供。'),
+        (skipped.length ? skipped.map((item) => `- ${item}（未发送图片二进制）`).join('\n') : '- 以实际附带的图片为准。'),
     };
-    return [
+    return { messages: [
       { role: 'system', content: prompt },
       { role: 'user', content: parts },
-    ];
+    ], skipped };
   }
 
+
   async function startAi(kind: 'polish' | 'summary'): Promise<void> {
-    if (!workspaceRoot || aiState === 'streaming') {
-      return;
-    }
+    if (!workspaceRoot || !quickNotesRoot || aiState === 'streaming') return;
     const ai = settings.quickNotes.ai;
     const mock = getTestMock();
-    if (!mock && !ai.apiKey.trim()) {
+    const useGo = ai.provider === 'opencode-go';
+    if (!mock && !useGo && !ai.apiKey.trim()) {
       setNotify(text.noAiKey);
       onOpenSettings();
       return;
     }
-    aiKind = kind;
-    let prompt: string;
-    let contentSource: string;
-    if (kind === 'polish') {
-      if (!activeDayInfo) {
-        return;
-      }
-      contentSource = await loadDayContent(activeDayInfo.name);
-      if (!contentSource.trim()) {
-        setNotify(text.noEntriesForRange);
-        return;
-      }
-      prompt = ai.polishPrompt
-        .replace(/\{content\}/g, contentSource)
-        .replace(/\{range\}/g, activeDayInfo.name.replace(/\.md$/, ''))
-        .replace(/\{imageList\}/g, extractImageReferences(contentSource).map((reference) => reference.path).join('、'));
-    } else {
-      if (daysInRange.length === 0) {
-        setNotify(text.noEntriesForRange);
-        return;
-      }
-      const buffer: string[] = [];
-      for (const day of daysInRange) {
-        const content = await loadDayContent(day.name);
-        buffer.push('### ' + day.name + '\n\n' + content);
-      }
-      contentSource = buffer.join('\n\n');
-      prompt = ai.summaryPrompt
-        .replace(/\{content\}/g, contentSource)
-        .replace(/\{range\}/g, rangeLabelText)
-        .replace(/\{imageList\}/g, extractImageReferences(contentSource).map((reference) => reference.path).join('、'));
+    const days = kind === 'polish' ? (activeDayInfo ? [activeDayInfo] : []) : daysInRange;
+    if (days.length === 0) {
+      setNotify(text.noEntriesForRange);
+      return;
     }
+    const target = {
+      workspace: workspaceRoot,
+      notesRoot: quickNotesRoot,
+      folder: settings.quickNotes.folderPath,
+      key: rangeKey(range, refDate),
+    };
+    const promptRange = kind === 'polish' ? days[0].name.replace(/\.md$/, '') : rangeLabelText;
+    const id = crypto.randomUUID();
+    aiTarget = target;
+    aiKind = kind;
+    generationId = id;
+    aiState = 'streaming';
+    aiError = null;
+    aiProgress = null;
+    streamText = '';
+    thinkingText = '';
+    aiBriefSources = null;
+    void revealAiPanel();
 
     try {
-      skippedAiImages = [];
-      const messages = await buildMessages(prompt, contentSource);
-      generationId = crypto.randomUUID();
-      streamText = '';
-       resetThinkingPreview();
-      aiFinalizing = false;
-      aiError = null;
-      aiState = 'streaming';
+      const sourceDays: Array<{ fileName: string; markdown: string }> = [];
+      for (const day of days) {
+        if (!(await settleDayCardSaves(day.name))) {
+          if (id === generationId) void cancelStream();
+          return;
+        }
+        if (id !== generationId) return;
+        const content = mock ? mock.files.get(day.name) ?? '' : await readMarkdownFile(day.path);
+        if (id !== generationId) return;
+        if (splitEntries(content).length) sourceDays.push({ fileName: day.name, markdown: content });
+      }
+      const template = kind === 'polish' ? ai.polishPrompt : ai.summaryPrompt;
+      const sources = template.includes('{briefFormat}') ? quickNotesBriefSources(
+        [...sourceDays].sort((left, right) => left.fileName.localeCompare(right.fileName)),
+      ) : null;
+      if (sourceDays.length === 0 || sources?.length === 0) {
+        setNotify(text.noEntriesForRange);
+        void cancelStream();
+        return;
+      }
+      const contentSource = sourceDays.map((day) => '### ' + day.fileName + '\n\n' + day.markdown).join('\n\n');
+      const evidence = sources ? quickNotesBriefContext(sources) : null;
+      const promptFields: Record<string, string> = {
+        content: evidence ?? (kind === 'polish' ? sourceDays[0].markdown : contentSource),
+        range: promptRange,
+        imageList: extractImageReferences(contentSource).map((reference) => reference.path).join('、'),
+        briefFormat: QUICK_NOTES_BRIEF_FORMAT,
+      };
+      const prompt = template.replace(/\{(content|range|imageList|briefFormat)\}/g, (_, field: string) => promptFields[field]);
+      const { messages, skipped } = await buildMessages(prompt, contentSource, ai, target, evidence);
+      if (id !== generationId) return;
+      aiBriefSources = sources;
+      if (aiInView && skipped.length) setNotify(text.aiImageSkipped + '：' + skipped.join('、'));
       aiProgress = {
         inputTokens: estimateMessageTokens(messages),
         outputTokens: 0,
@@ -1496,10 +1573,11 @@
         outputEstimated: true,
       };
       const request: AiGenerateRequest = {
-        generationId,
+        generationId: id,
+        provider: ai.provider,
         baseUrl: ai.baseUrl,
-        apiKey: ai.apiKey,
-        model: ai.model,
+        apiKey: useGo ? ai.goApiKey : ai.apiKey,
+        model: useGo ? ai.goModel : ai.model,
         messages,
         maxCompletionTokens: MAX_COMPLETION_TOKENS,
         temperature: 1.0,
@@ -1508,124 +1586,114 @@
       if (mock) {
         mock.aiRequests ??= [];
         mock.aiRequests.push(request);
-        for (const thinkingChunk of mock.aiThinkingChunks ?? []) {
-          appendThinkingText(thinkingChunk);
-        }
+        thinkingText = mock.aiThinkingChunks?.join('') ?? '';
         const chunks = mock.aiChunks ?? ['# 测试标题\n\n润色内容\n\n---\n\n关键词：测试'];
-        const mockGenerationId = generationId;
-        for (let index = 0; index < chunks.length; index += 1) {
-          streamText += chunks[index];
-          updateAiOutputProgress(streamText);
-        }
-        setTimeout(() => {
-          if (generationId === mockGenerationId && aiState === 'streaming') {
-             void finalizeAi(mockGenerationId, mock.aiDoneContent);
-          }
-        }, mock.aiStreamDelayMs ?? 30);
+        streamText = chunks.join('');
+        updateAiOutputProgress(streamText);
+        setTimeout(() => void finalizeAi(id, mock.aiDoneContent), mock.aiStreamDelayMs ?? 30);
         return;
       }
       await callAiStream(request);
     } catch (error) {
-      aiState = 'idle';
-      generationId = '';
-       resetThinkingPreview();
-      aiFinalizing = false;
-      aiProgress = null;
-      aiError = error instanceof Error ? error.message : String(error);
+      failAi(id, error instanceof Error ? error.message : String(error));
     }
   }
 
-  async function cancelStream(): Promise<void> {
-    const cancelledGenerationId = generationId;
+  function finishAi(): void {
     generationId = '';
     aiState = 'idle';
     streamText = '';
-    resetThinkingPreview();
+    thinkingText = '';
+    aiBriefSources = null;
     aiFinalizing = false;
+  }
+
+  function failAi(id: string, message: string): void {
+    if (id !== generationId) return;
+    finishAi();
+    aiProgress = null;
+    aiError = message;
+  }
+
+  async function cancelStream(): Promise<void> {
+    if (aiFinalizing) return;
+    const id = generationId;
+    finishAi();
     aiProgress = null;
     aiError = null;
-    skippedAiImages = [];
-    if (cancelledGenerationId && isTauriRuntime) {
+    if (id && isTauriRuntime) {
       try {
-        await cancelAiGeneration(cancelledGenerationId);
+        await cancelAiGeneration(id);
       } catch {
         // 生成可能已结束
       }
     }
   }
 
-  async function finalizeAi(expectedGenerationId?: string, completedContent?: string): Promise<void> {
-    if (expectedGenerationId && expectedGenerationId !== generationId) {
+  async function finalizeAi(id: string, completedContent?: string): Promise<void> {
+    const target = aiTarget;
+    if (id !== generationId || !target || aiFinalizing) return;
+
+    const output = moreCompleteAiOutput(streamText, completedContent);
+    if (!output.trim()) {
+      failAi(id, text.quickNotesAiEmpty);
+      return;
+    }
+    const kind = aiKind;
+    let result: { title: string | null; body: string } | null;
+    if (aiBriefSources) {
+      const labels = {
+        updates: text.quickNotesAiUpdates,
+        actions: text.quickNotesAiActions,
+        questions: text.quickNotesAiQuestions,
+        noFindings: text.quickNotesAiNoFindings,
+      };
+      result = renderQuickNotesBrief(output, aiBriefSources, labels)
+        ?? (output !== streamText ? renderQuickNotesBrief(streamText, aiBriefSources, labels) : null);
+    } else {
+      result = extractAiTitle(output);
+    }
+    if (!result) {
+      failAi(id, text.quickNotesAiInvalidBrief);
       return;
     }
     aiFinalizing = true;
-    await tick();
-    if (expectedGenerationId && expectedGenerationId !== generationId) {
-      aiFinalizing = false;
-      return;
-    }
-    const output = moreCompleteAiOutput(streamText, completedContent);
-    aiState = 'idle';
-    streamText = '';
-    generationId = '';
-    resetThinkingPreview();
-    aiFinalizing = false;
-    aiProgress = null;
-    skippedAiImages = [];
-    if (!output.trim() || !workspaceRoot || !quickNotesRoot) {
-      return;
-    }
+    const { title, body } = result;
+    const shortTitle = title?.slice(0, 15) || (kind === 'polish' ? '随手记整理' : '随手记总结');
+    const fileName = kind === 'polish' ? polishFileName(shortTitle, target.key) : summaryFileName(shortTitle, target.key);
+    const safeName = sanitizeFileNamePart(fileName) + '.md';
+    const path = normalizePath(target.notesRoot + '/ai/' + safeName);
+    const content = body + '\n';
+
     try {
-      const { title, body } = extractAiTitle(output);
-      let fileName: string;
-      if (aiKind === 'polish') {
-        if (title && title.length > 15) {
-          setNotify(text.aiTitleTruncated);
-        } else if (!title) {
-          setNotify(text.aiNoTitle);
-        }
-        fileName = polishFileName(title ? title.slice(0, 15) : '随手记润色', dateKey(refDate));
-      } else {
-        if (title && title.length > 15) {
-          setNotify(text.aiTitleTruncated);
-        } else if (!title) {
-          setNotify(text.aiNoTitle);
-        }
-        fileName = summaryFileName(title ? title.slice(0, 15) : '随手记总结', rangeKey(range, refDate));
-      }
-      const safeName = sanitizeFileNamePart(fileName) + '.md';
-      const target = normalizePath(quickNotesRoot + '/ai/' + safeName);
       const mock = getTestMock();
       if (mock) {
-        const aiDirectory = target.slice(0, target.lastIndexOf('/'));
-        for (const path of mock.aiFiles.keys()) {
-          const normalizedPath = normalizePath(path);
-          const name = fileNameFromPath(path);
-          const sameKind = aiKind === 'polish' ? name.startsWith('ai提炼的精炼版：') : name.startsWith('ai提炼的精炼总结版：');
-          if (normalizedPath.startsWith(aiDirectory + '/') && sameKind && aiFileRangeKey(name) === (aiKind === 'polish' ? dateKey(refDate) : rangeKey(range, refDate))) {
-            mock.aiFiles.delete(path);
+        const aiDirectory = path.slice(0, path.lastIndexOf('/'));
+        const prefix = kind === 'polish' ? 'ai提炼的精炼版：' : 'ai提炼的精炼总结版：';
+        for (const oldPath of mock.aiFiles.keys()) {
+          const name = fileNameFromPath(oldPath);
+          if (normalizePath(oldPath).startsWith(aiDirectory + '/') && name.startsWith(prefix) && aiFileRangeKey(name) === target.key) {
+            mock.aiFiles.delete(oldPath);
           }
         }
-        mock.aiFiles.set(target, body + '\n');
+        mock.aiFiles.set(path, content);
       } else {
-        await deleteQuickNoteAiVersions(
-          workspaceRoot,
-          settings.quickNotes.folderPath,
-          aiKind,
-          aiKind === 'polish' ? dateKey(refDate) : rangeKey(range, refDate),
-        );
-        await writeMarkdownFile(target, body + '\n');
+        await writeMarkdownFile(path, content);
+        await deleteQuickNoteAiVersions(target.workspace, target.folder, kind, target.key, safeName);
       }
-      setPolishContent(target, body + '\n');
-      if (aiKind === 'polish') {
-        viewAi = true;
+      if (target.workspace === workspaceRoot && target.notesRoot === quickNotesRoot) {
+        setPolishContent(path, content);
+        await refresh();
+        if (target.workspace === workspaceRoot && target.notesRoot === quickNotesRoot && target.key === rangeKey(range, refDate)) {
+          if (!title) setNotify(text.aiNoTitle);
+          else if (title.length > 15) setNotify(text.aiTitleTruncated);
+          if (kind === 'polish') viewAi = true;
+          else activeSummary = snapshot.summaries.find((summary) => summary.path === path) ?? null;
+        }
       }
-      await refresh();
-      if (aiKind === 'summary') {
-        activeSummary = snapshot.summaries.find((summary) => summary.rangeKey === rangeKey(range, refDate)) ?? null;
-      }
+      finishAi();
     } catch (error) {
-      setNotify(error instanceof Error ? error.message : String(error));
+      failAi(id, error instanceof Error ? error.message : String(error));
     }
   }
 
@@ -1698,12 +1766,8 @@
       newEntryText,
       streamText,
       ...[...pendingCardDrafts.values()].map((pending) => pending.draft),
-      ...(showingAiDocument
-        ? [
-            range === 'day' ? getPolishContent(activeDayInfo?.polishPath) : '',
-            range !== 'day' ? getPolishContent(activeSummary?.path) : '',
-          ]
-        : flatItems.filter((item) => item.kind === 'entry').map((item) => item.entry.lines.join('\n'))),
+      ...(showingAiDocument ? [activeAiContent] : []),
+      ...flatItems.filter((item) => item.kind === 'entry').map((item) => item.entry.lines.join('\n')),
     ];
     const paths = new Set(markdownSources.flatMap((markdown) => extractImageReferences(markdown).map((reference) => reference.path)));
     await Promise.all(
@@ -1732,9 +1796,6 @@
   afterUpdate(() => {
     void hydrateImages();
     scheduleSidebarTitleMeasure();
-    if (thinkingPreviewRef) {
-      thinkingPreviewRef.scrollLeft = thinkingPreviewRef.scrollWidth;
-    }
   });
 
   onDestroy(() => {
@@ -1760,7 +1821,7 @@
 
   onMount(() => {
     const unlisteners: Array<() => void> = [];
-    window.addEventListener('click', handleWindowClick);
+    window.addEventListener('click', handleWindowClick, true);
     window.addEventListener('keydown', handleWindowKeydown);
     window.addEventListener('resize', scheduleSidebarTitleMeasure);
 
@@ -1786,7 +1847,7 @@
         unlisteners.push(
           await onAiThinking((payload) => {
             if (payload.generationId === generationId && aiState === 'streaming' && !aiFinalizing) {
-              appendThinkingText(payload.text);
+              if (payload.text.trim()) thinkingText = payload.text;
             }
           }),
         );
@@ -1794,26 +1855,14 @@
           await onAiDone((payload) => {
             if (payload.generationId === generationId) {
               applyAiUsage(payload.usage);
-              aiFinalizing = true;
-              if (typeof payload.content === 'string') {
-                streamText = moreCompleteAiOutput(streamText, payload.content);
-                updateAiOutputProgress(streamText);
-              }
               void finalizeAi(payload.generationId, payload.content);
             }
           }),
         );
         unlisteners.push(
           await onAiError((payload) => {
-            if (payload.generationId === generationId) {
-              aiState = 'idle';
-              generationId = '';
-              streamText = '';
-              resetThinkingPreview();
-              aiFinalizing = false;
-              aiProgress = null;
-              skippedAiImages = [];
-              aiError = payload.message;
+            if (payload.generationId === generationId && !aiFinalizing) {
+              failAi(payload.generationId, payload.message);
             }
           }),
         );
@@ -1833,12 +1882,30 @@
           // ignore
         }
       });
-      window.removeEventListener('click', handleWindowClick);
+      window.removeEventListener('click', handleWindowClick, true);
       window.removeEventListener('keydown', handleWindowKeydown);
       window.removeEventListener('resize', scheduleSidebarTitleMeasure);
     };
   });
 </script>
+
+{#snippet noteIcon(name: 'range' | 'ai' | 'search' | 'image' | 'format', size: number)}
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill="none"
+    stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    {#if name === 'range'}
+      <path d="m6 9 6 6 6-6" />
+    {:else if name === 'ai'}
+      <path d="m12 3 2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2zM19 2v4m-2-2h4" />
+    {:else if name === 'search'}
+      <circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" />
+    {:else if name === 'image'}
+      <rect x="3" y="3" width="18" height="18" rx="3" />
+      <circle cx="8" cy="8" r="1.5" /><path d="m4 18 5-5 3 3 5-6 4 5" />
+    {:else if name === 'format'}
+      <path d="m3 18 5-13 5 13m-8-4h6m4-4h6m-3 0v8" />
+    {/if}
+  </svg>
+{/snippet}
 
 {#if !workspaceRoot || !quickNotesRoot}
   <section class="qn-empty">
@@ -1910,68 +1977,58 @@
       </aside>
     {/if}
     <div class="qn-toolbar">
-      <div class="qn-range-control">
-        <div class="segmented-row qn-range-switch">
-          <button class:active={range === 'day'} onclick={() => (range = 'day')}>{text.dayView}</button>
-          <button class:active={range === 'week'} onclick={() => (range = 'week')}>{text.weekView}</button>
-          <button class:active={range === 'month'} onclick={() => (range = 'month')}>{text.monthView}</button>
-        </div>
-        <button class="icon-button" title={text.prevRange} onclick={() => moveRange(-1)}>
-          <ChevronLeft size={14} />
-        </button>
-        <button
-          class:active={sidebarOpen}
+      <div class="qn-day-heading">
+        <h2><button
           class:qn-range-label-day={range === 'day'}
           class:qn-range-label-week={range === 'week'}
           class:qn-range-label-month={range === 'month'}
           class="qn-range-label qn-sidebar-toggle"
           title={sidebarOpen ? text.hideQuickNotesSidebar : text.showQuickNotesSidebar}
-          aria-label={sidebarOpen ? text.hideQuickNotesSidebar : text.showQuickNotesSidebar}
           onclick={toggleSidebar}
-        >
-          {rangeLabelText}
-        </button>
-        <button class="icon-button" title={text.nextRange} onclick={() => moveRange(1)}>
-          <ChevronRight size={14} />
-        </button>
-      </div>
-
-      <button class="qn-today-button" title={text.returnToToday} aria-label={text.returnToToday} onclick={jumpToToday}>
-        <span class="qn-today-glyph" aria-hidden="true">
-          <CalendarDays class="qn-today-calendar" size={15} strokeWidth={1.65} />
-          <LocateFixed class="qn-today-locator" size={8} strokeWidth={1.8} />
-        </span>
-        <span class="qn-today-label">{text.returnToToday}</span>
-      </button>
-
-      <button
-        class="qn-search-ai-button"
-        title={showingAiDocument ? text.showOriginal : range === 'day' && activeDayInfo?.polishPath ? text.viewAiVersion : range === 'day' ? text.generatePolish : summariesInRange.length > 0 ? text.viewAiVersion : text.generateSummary}
-        aria-label={showingAiDocument ? text.showOriginal : range === 'day' && activeDayInfo?.polishPath ? text.viewAiVersion : range === 'day' ? text.generatePolish : summariesInRange.length > 0 ? text.viewAiVersion : text.generateSummary}
-        onclick={triggerSearchAi}
-      >
-        <Sparkles class="qn-ai-spark" size={15} strokeWidth={1.65} aria-hidden="true" />
-        <span class="qn-ai-glyph" aria-hidden="true">{showingAiDocument ? '原' : 'AI'}</span>
-      </button>
-
-      <div class="qn-search">
-        <Search size={13} aria-hidden="true" />
-        <input
-          value={searchQuery}
-          placeholder={text.searchPlaceholder}
-          aria-label={text.searchPlaceholder}
-          oninput={(event) => {
-            searchQuery = event.currentTarget.value;
-            void runSearch();
-          }}
-        />
-        {#if searchQuery}
-          <button class="icon-button" title={text.close} onclick={() => { searchQuery = ''; searchResults = null; }}>
-            <X size={12} />
-          </button>
+        >{rangeLabelText}</button></h2>
+        {#if range === 'day'}
+          {@const secondaryDate = headerTitle !== rangeLabelText ? headerTitle
+            : new Intl.DateTimeFormat(settings.language === 'zh' ? 'zh-CN' : 'en', {weekday: 'long'}).format(refDate)}
+          <span title={secondaryDate}>{secondaryDate}</span>
         {/if}
       </div>
+      <div class="qn-date-actions">
+        <button class="icon-button" title={text.prevRange} onclick={() => moveRange(-1)}><ChevronLeft size={14} /></button>
+        <button class="icon-button" title={text.nextRange} onclick={() => moveRange(1)}><ChevronRight size={14} /></button>
+        <button class="qn-range-trigger" title={text.noteRange} aria-label={text.noteRange} aria-expanded={rangeMenuOpen}
+          onclick={() => (rangeMenuOpen = !rangeMenuOpen)}>
+          {range === 'day' ? text.dayView : range === 'week' ? text.weekView : text.monthView}{@render noteIcon('range', 14)}
+        </button>
+        <button class="qn-search-ai-button"
+          class:active={aiButtonExpanded}
+          title={aiButtonLabel} aria-label={aiButtonLabel}
+          aria-expanded={aiButtonExpanded}
+          disabled={aiState === 'streaming' && !aiInView}
+          onclick={triggerSearchAi}>
+          {@render noteIcon('ai', 14)}
+        </button>
+        <button class="icon-button qn-search-trigger" title={text.searchPlaceholder}
+          aria-label={text.searchPlaceholder} aria-expanded={searchOpen} onclick={toggleSearch}>{@render noteIcon('search', 14)}</button>
+      </div>
+      {#if rangeMenuOpen}
+        <div class="qn-range-switch">
+          {#each ['day', 'week', 'month'] as option}
+            <button class:active={range === option} onclick={() => { range = option as QuickNoteRange; rangeMenuOpen = false; }}>
+              {option === 'day' ? text.dayView : option === 'week' ? text.weekView : text.monthView}
+            </button>
+          {/each}
+          <button class="qn-today-button" onclick={() => { jumpToToday(); rangeMenuOpen = false; }}>{text.returnToToday}</button>
+        </div>
+      {/if}
     </div>
+    {#if searchOpen}
+      <div class="qn-search">
+        <Search size={14} aria-hidden="true" />
+        <input bind:this={searchInput} value={searchQuery} placeholder={text.searchPlaceholder} aria-label={text.searchPlaceholder}
+          oninput={(event) => { searchQuery = event.currentTarget.value; void runSearch(); }} />
+        <button class="icon-button" title={text.close} onclick={toggleSearch}><X size={12} /></button>
+      </div>
+    {/if}
 
     <div
       class="qn-scroll-content"
@@ -2011,171 +2068,120 @@
       {#if range === 'day'}
         <div class="qn-composer">
           <div class="qn-composer-box">
-          <div class="qn-composer-editor-host" role="textbox" aria-multiline="true" aria-label={text.entryPlaceholder} tabindex="-1">
+          <header class="qn-composer-head">
+            <span><Pencil size={14} />{dateKey(refDate) === dateKey(new Date()) ? text.noteWriteToday : text.noteWrite}</span>
+            <button onkeydown={handleComposerKeydown} onclick={() => { if (previewDraft) void editComposer(); else previewDraft = true; }}>{previewDraft ? text.edit : text.preview}</button>
+          </header>
+          <div class="qn-composer-editor-host" hidden={previewDraft} role="textbox" aria-multiline="true" aria-label={text.entryPlaceholder} tabindex="-1">
             <RichMarkdownEditor
               bind:this={composerEditor}
               value={newEntryText}
               activeFilePath="__topplan_quick_notes_composer__"
               imageData={quickNoteImageData}
               compact={true}
+              quickNoteTasks
               onChange={(value) => (newEntryText = value)}
               onKeydown={handleComposerKeydown}
               onPasteImage={handleEditorPaste}
             />
             {#if !newEntryText.trim()}
-              <span class="qn-composer-placeholder">{text.entryPlaceholder}</span>
+              <span class="qn-composer-placeholder">{text.notePrompt}</span>
             {/if}
           </div>
-          {#if formatMenuOpen}
-            <div class="qn-composer-format-menu" role="menu" tabindex="-1" onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
-              <button title="粗体" aria-label="粗体" onclick={() => { composerEditor?.toggleBold(); formatMenuOpen = false; }}><Bold size={15} /></button>
-              <button title="斜体" aria-label="斜体" onclick={() => { composerEditor?.toggleItalic(); formatMenuOpen = false; }}><Italic size={15} /></button>
-              <button title="删除线" aria-label="删除线" onclick={() => { composerEditor?.toggleStrike(); formatMenuOpen = false; }}><Strikethrough size={15} /></button>
-              <button title="行内代码" aria-label="行内代码" onclick={() => { composerEditor?.toggleCode(); formatMenuOpen = false; }}><Code size={15} /></button>
+          {#if previewDraft && newEntryText.trim()}
+            <div class="qn-draft-preview">
+              <RichMarkdownEditor value={newEntryText} imageData={quickNoteImageData} compact quickNoteTasks editable={false} />
             </div>
+          {:else if previewDraft}
+            <button class="qn-draft-preview qn-draft-placeholder" onclick={() => void editComposer()}>{text.notePrompt}</button>
           {/if}
           <div class="qn-composer-toolbar">
-            <button class="qn-composer-tool" title="插入标签" aria-label="插入标签" onclick={() => composerEditor?.insertText('#')}><Hash size={21} strokeWidth={1.65} /></button>
-            <button class="qn-composer-tool" title="插入图片" aria-label="插入图片" disabled={imageInputBusy} onclick={() => void chooseComposerImage()}><ImageIcon size={20} strokeWidth={1.7} /></button>
-            <span class="qn-composer-divider" aria-hidden="true"></span>
-            <button class:active={formatMenuOpen} class="qn-composer-tool qn-composer-format-trigger" title="文字格式" aria-label="文字格式" aria-expanded={formatMenuOpen} onclick={(event) => { event.stopPropagation(); formatMenuOpen = !formatMenuOpen; }}><Type size={21} strokeWidth={1.6} /></button>
-            <button class="qn-composer-tool" title="无序列表" aria-label="无序列表" onclick={() => composerEditor?.toggleBulletList()}><List size={21} strokeWidth={1.6} /></button>
-            <button class="qn-composer-tool" title="有序列表" aria-label="有序列表" onclick={() => composerEditor?.toggleOrderedList()}><ListOrdered size={21} strokeWidth={1.6} /></button>
-            <button class="qn-add-button qn-composer-send" title={text.addEntry} aria-label={text.addEntry} disabled={!newEntryText.trim()} onclick={() => void submitEntry()}>
-              <Send size={12} fill="currentColor" strokeWidth={1.5} />
-              <span class="qn-composer-send-label">{text.addEntry}</span>
-            </button>
-          </div>
-          </div>
-        </div>
-
-      {/if}
-
-      {#if aiState === 'streaming' || aiError}
-        <section class="qn-ai-panel" aria-label="AI">
-          {#if aiState === 'streaming'}
-            <div class="qn-stream" aria-live="polite">
-              <div class="qn-stream-head">
-                <p class="qn-stream-label" role="status">
-                  <span>{text.aiGenerating}</span>
-                  {' '}
-                  <span class="qn-loading-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span>
-                </p>
-                <span class="qn-thinking-preview" aria-hidden="true" bind:this={thinkingPreviewRef}>{thinkingPreview(thinkingText)}</span>
-                {#if aiProgress}
-                  <div class="qn-stream-metrics" aria-label={text.aiProgress} title={text.aiProgress}>
-                    <span><span class="qn-token-arrow" aria-hidden="true">↑</span> {formatAiTokenCount(aiProgress.inputTokens, aiProgress.inputEstimated)}</span>
-                    <span class="qn-stream-metrics-separator" aria-hidden="true">▪</span>
-                    <span><span class="qn-token-arrow" aria-hidden="true">↓</span> {formatAiTokenCount(aiProgress.outputTokens, aiProgress.outputEstimated)}</span>
-                  </div>
-                {/if}
-                <div class="qn-ai-actions">
-                  <button class="bottom-icon qn-ai-icon" title={text.cancelGeneration} aria-label={text.cancelGeneration} onclick={cancelStream}>
-                    <X size={13} />
+            <button class="qn-composer-tool" title="插入图片" aria-label="插入图片" disabled={imageInputBusy} onclick={() => void chooseComposerImage()}>{@render noteIcon('image', 16)}</button>
+            <button class:active={formatMenuOpen} class="qn-composer-tool qn-composer-format-trigger"
+              title={text.noteFormat} aria-label={text.noteFormat} aria-expanded={formatMenuOpen} aria-controls="qn-composer-formats"
+              onclick={() => (formatMenuOpen = !formatMenuOpen)}>{@render noteIcon('format', 16)}</button>
+            <div id="qn-composer-formats" class="qn-composer-formats" class:expanded={formatMenuOpen} inert={!formatMenuOpen} aria-hidden={!formatMenuOpen}>
+              <div class="qn-composer-format-strip" role="group" aria-label={text.noteFormat}>
+                {#each formats as format}
+                  <button type="button" class="qn-composer-tool" title={text[format.label]} aria-label={text[format.label]}
+                    onmousedown={event => event.preventDefault()} onclick={() => void applyComposerFormat(format.apply)}>
+                    <format.icon size={15} aria-hidden="true" />
                   </button>
-                </div>
+                {/each}
               </div>
-              {#if skippedAiImages.length > 0}
-                <p class="qn-ai-image-note">{text.aiImageSkipped}：{skippedAiImages.join('、')}</p>
-              {/if}
-              {#if streamText.trim()}
-                <div class="qn-stream-body">
-                  <RichMarkdownEditor
-                    value={streamText}
-                    activeFilePath="__topplan_quick_notes_ai_stream__"
-                    imageData={quickNoteImageData}
-                    compact={true}
-                    editable={false}
-                  />
-                </div>
-              {/if}
             </div>
-          {:else if aiError}
-            <div class="qn-error" role="alert">
-              <span>{text.aiGenerationFailed}: {aiError}</span>
-              <button class="bottom-icon qn-ai-icon" title={text.retry} aria-label={text.retry} onclick={() => void startAi(aiKind)}>
-                <RotateCw size={13} />
+            <span class="qn-composer-submit" title={text.noteRecordShortcut}>
+              <button class="qn-add-button qn-composer-send" aria-label={text.addEntry} aria-keyshortcuts="Control+Enter" disabled={submittingEntry || !newEntryText.trim()} onclick={() => void submitEntry()}>
+                <span class="qn-composer-send-label">{text.noteRecord}</span>
+                <Send size={13} fill="currentColor" strokeWidth={1.4} aria-hidden="true" />
               </button>
-            </div>
-          {/if}
-        </section>
-      {/if}
-
-      {#if aiState !== 'streaming' && range === 'day' && activeDayInfo?.polishPath && viewAi}
-        <div class="qn-ai-doc">
-          <div class="qn-ai-doc-head">
-            <h3>{aiFileTitle(activeDayInfo.polishName ?? '') ?? activeDayInfo.polishName}</h3>
-            <div class="qn-ai-actions">
-              <button class="bottom-icon qn-generate qn-ai-icon" title={text.regeneratePolish} aria-label={text.regeneratePolish} onclick={() => void startAi('polish')}>
-                <RotateCw size={13} />
-              </button>
-              <button class="bottom-icon qn-ai-icon" title={text.deleteAiVersion} aria-label={text.deleteAiVersion} onclick={confirmDeleteAi}>
-                <Trash2 size={13} />
-              </button>
-              <button class="bottom-icon qn-ai-icon" title={text.showOriginal} aria-label={text.showOriginal} onclick={() => (viewAi = false)}>
-                <Sparkles class="qn-ai-spark" size={13} strokeWidth={1.8} aria-hidden="true" />
-                <span class="qn-ai-glyph" aria-hidden="true">原</span>
-              </button>
-            </div>
+            </span>
           </div>
-          <div class="qn-ai-doc-body">
-            <RichMarkdownEditor
-              value={activeAiContent}
-              activeFilePath={activeDayInfo.polishPath}
-              imageData={quickNoteImageData}
-              compact={true}
-              editable={false}
-            />
           </div>
         </div>
-      {:else if aiState !== 'streaming' && range !== 'day' && activeSummary}
-        <div class="qn-ai-doc">
-          <div class="qn-ai-doc-head">
-            <h3>{aiFileTitle(activeSummary.name) ?? activeSummary.name}</h3>
-            <div class="qn-ai-actions">
-              <button class="bottom-icon qn-generate qn-ai-icon" title={text.regenerateSummary} aria-label={text.regenerateSummary} onclick={() => void startAi('summary')}>
-                <RotateCw size={13} />
-              </button>
-              <button class="bottom-icon qn-ai-icon" title={text.exportSummary} aria-label={text.exportSummary} onclick={exportSummary}>
-                <FileDown size={14} />
-              </button>
-              <button class="bottom-icon qn-ai-icon" title={text.deleteAiVersion} aria-label={text.deleteAiVersion} onclick={confirmDeleteAiSummary}>
-                <Trash2 size={13} />
-              </button>
-              <button class="bottom-icon qn-ai-icon" title={text.showOriginal} aria-label={text.showOriginal} onclick={() => (activeSummary = null)}>
-                <Sparkles class="qn-ai-spark" size={13} strokeWidth={1.8} aria-hidden="true" />
-                <span class="qn-ai-glyph" aria-hidden="true">原</span>
-              </button>
-            </div>
-          </div>
-          <div class="qn-ai-doc-body">
-            <RichMarkdownEditor
-              value={activeAiContent}
-              activeFilePath={activeSummary.path}
-              imageData={quickNoteImageData}
-              compact={true}
-              editable={false}
-            />
-          </div>
-        </div>
+
       {/if}
 
-      {#if aiState !== 'streaming' && !showingAiDocument}
-        <div class="qn-grid">
+      <div class="qn-ai-slot" class:qn-ai-slot-visible={(aiInView && (aiState === 'streaming' || aiError)) || showingAiDocument} bind:this={aiPanelRef}>
+        {#if aiInView && (aiState === 'streaming' || aiError)}
+          <QuickNotesAiPanel
+            {text}
+            kind={aiKind}
+            phase={aiState === 'streaming' ? 'streaming' : 'error'}
+            title=""
+            body={streamText}
+            error={aiError}
+            progress={aiProgress}
+            thinking={thinkingText}
+            saving={aiFinalizing}
+            imageData={quickNoteImageData}
+            activeFilePath={null}
+            onCancel={cancelStream}
+            onRetry={() => void startAi(aiKind)}
+            onHide={() => (aiError = null)}
+            onDelete={() => {}}
+            onExport={() => {}}
+            onShowOriginals={scrollToOriginalNotes}
+          />
+        {:else if showingAiDocument}
+          {@const name = (range === 'day' ? activeDayInfo?.polishName : activeSummary?.name) ?? ''}
+          <QuickNotesAiPanel
+            {text}
+            kind={range === 'day' ? 'polish' : 'summary'}
+            phase="ready"
+            title={aiFileTitle(name) ?? name}
+            body={activeAiContent}
+            error={null}
+            progress={aiInView ? aiProgress : null}
+            thinking=""
+            imageData={quickNoteImageData}
+            activeFilePath={(range === 'day' ? activeDayInfo?.polishPath : activeSummary?.path) ?? null}
+            onCancel={cancelStream}
+            onRetry={() => void startAi(range === 'day' ? 'polish' : 'summary')}
+            onHide={hideAiResult}
+            onDelete={range === 'day' ? confirmDeleteAi : confirmDeleteAiSummary}
+            onExport={exportSummary}
+            onShowOriginals={scrollToOriginalNotes}
+          />
+        {/if}
+      </div>
+
+      <div class="qn-grid">
+
           {#if flatItems.filter((item) => item.kind === 'entry').length === 0}
             <p class="qn-note">{text.noEntriesForRange}</p>
           {:else}
             {#each daysInRange as day (day.name)}
               <section class="qn-day-group" data-day={day.name}>
                 <header class="qn-group">
-                  <span class="qn-group-date">{formatGroupLabel(day.name)}</span>
+                  <span class="qn-group-date">{range === 'day' ? (dateKey(refDate) === dateKey(new Date()) ? text.noteTodayRecords : text.noteRecords) : formatGroupLabel(day.name)}</span>
                   <span class="qn-group-count">{countEntries(day)} {text.entries}</span>
                   <div class="qn-group-actions">
                     <button class="icon-button qn-group-delete" title={text.deleteDay} onclick={() => confirmDeleteDay(day)}>
                       <Trash2 size={12} />
                     </button>
                     {#if range === 'day' && day.polishPath}
-                      <button class="icon-button qn-version-toggle" title={text.viewAiVersion} aria-label={text.viewAiVersion} onclick={() => (viewAi = true)}>
+                      <button class="icon-button qn-version-toggle" title={text.viewAiVersion} aria-label={text.viewAiVersion} onclick={() => { viewAi = true; void revealAiPanel(); }}>
                         <Sparkles class="qn-ai-spark" size={13} strokeWidth={1.8} aria-hidden="true" />
                         <span class="qn-ai-glyph" aria-hidden="true">AI</span>
                       </button>
@@ -2184,30 +2190,40 @@
                 </header>
                 <div class="qn-card-grid">
                   {#each displayEntries(day) as card (day.name + ':' + card.index)}
-                    <article class="qn-card" data-day={day.name} data-index={card.index} data-anchor={entryAnchor(card.entry)}>
+                    {@const draft = pendingCardDrafts.get(cardKey(day.name, card.index))?.draft}
+                    {@const lines = draft?.split('\n') ?? card.entry.lines}
+                    {@const progress = quickNoteTaskProgress(lines)}
+                    {@const heading = lines[0]?.match(/^#{1,6}\s+(.+)$/)?.[1]}
+                    <article class="qn-card" class:qn-task-card={progress.total > 0} class:qn-titled-card={Boolean(heading)} data-day={day.name} data-index={card.index} data-anchor={entryAnchor(card.entry)}>
+                      {#if heading && progress.total > 0}
+                        <div class="qn-titled-progress">
+                          <span class="qn-card-title-spacing" aria-hidden="true">{heading}</span>
+                          <span class="qn-card-progress"><span aria-hidden="true" style:--progress={progress.checked / progress.total * 100 + '%'}></span>{progress.checked}/{progress.total}</span>
+                        </div>
+                      {/if}
                       <header class="qn-card-head">
                         {#if card.entry.time}
-                          <span class="qn-card-time"><Clock3 size={11} />{card.entry.time}</span>
+                          <span class="qn-card-time">{card.entry.time}</span>
                         {/if}
                         <span class="qn-card-head-meta">
+                          {#if !heading && progress.total > 0}<span class="qn-card-progress"><span aria-hidden="true" style:--progress={progress.checked / progress.total * 100 + '%'}></span>{progress.checked}/{progress.total}</span>{/if}
                           {#if cardSaveState.get(cardKey(day.name, card.index)) === 'saving'}
                             <span class="qn-card-save-state" aria-live="polite">{text.saving}</span>
                           {:else if cardSaveState.get(cardKey(day.name, card.index)) === 'saved'}
                             <span class="qn-card-save-state qn-card-save-state-done" aria-live="polite"><Check size={11} />{text.saved}</span>
                           {/if}
-                          <span class="qn-card-actions">
-                            <button class="icon-button" title={text.deleteEntry} onclick={() => void deleteEntry(day, card.index)}>
-                              <Trash2 size={11} />
-                            </button>
-                          </span>
                         </span>
+                        <button class="icon-button qn-card-delete" title={text.deleteEntry} aria-label={text.deleteEntry} onclick={() => void deleteEntry(day, card.index)}>
+                          <Trash2 size={12} />
+                        </button>
                       </header>
-                      <div class="qn-card-body">
+                      <div class="qn-card-body" onfocusin={() => (formatMenuOpen = false)}>
                         <RichMarkdownEditor
-                          value={card.entry.lines.join('\n')}
+                          value={draft ?? card.entry.lines.join('\n')}
                           activeFilePath={`__topplan_quick_notes_card__/${day.name}/${card.index}`}
                           imageData={quickNoteImageData}
                           compact={true}
+                          quickNoteTasks
                           editable={true}
                           onChange={(value) => scheduleCardSave(day, card.index, value)}
                           onBlur={() => handleCardBlur(day, card.index)}
@@ -2221,7 +2237,7 @@
             {/each}
           {/if}
         </div>
-      {/if}
+
     {/if}
     </div>
   </section>

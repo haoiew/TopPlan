@@ -1,7 +1,9 @@
 use base64::{engine::general_purpose, Engine as _};
 use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+mod opencode_go;
+
+use std::collections::HashMap;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -11,7 +13,7 @@ use std::{
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, LogicalPosition, Manager, PhysicalPosition, Position, State, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, LogicalPosition, Manager, PhysicalPosition, Position, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowEvent,
 };
 #[cfg(target_os = "windows")]
@@ -33,8 +35,19 @@ const DEFAULT_AI_BASE_URL: &str = "https://api.xiaomimimo.com/v1";
 const DEFAULT_AI_MODEL: &str = "mimo-v2.5";
 const DEFAULT_MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 const QUICK_NOTES_DIR_NAME: &str = "QuickNotes";
-const DEFAULT_POLISH_PROMPT: &str = "你是我的个人记录整理助手。我会给你一天之内的若干条随手记，每条以时间标题（## HH:MM）开头，条目之间以单独的 --- 行分隔。请逐条润色整理，输出要求：\n\n1. 第一行先输出：# 标题（15 字以内的中文短语，概括这一天的内容，不要包含日期和标点符号）。\n2. 一条对一条输出，保留每条原始的时间标题，条目之间用单独的 --- 行分隔。\n3. 保留所有图片引用（![](...) 路径原样保留），将图片安插在与之相关的文字附近；如有必要在图片下方加一行简短标注（如”图：现场照片“），标注不超过一行。\n4. 修正错别字、不通顺的句子，去掉口头禅与重复啰嗦，不改变事实与语气，不添加原文没有的信息。\n5. 语言自然流畅，像普通人写的笔记：不用”首先/其次/总的来说“式套话，不堆砌形容词，不输出空话，避免 AI 味。\n6. 末尾用单独的 --- 行分隔后，输出”关键词：xxx、yyy、zzz“（3~8 个，准确概括）。\n7. 不要输出任何解释性文字，直接输出润色结果。";
-const DEFAULT_SUMMARY_PROMPT: &str = "你是我的个人记录梳理助手。我会给你一段时间范围内的若干天随手记（每天一个文件，条目以时间标题开头，条目间以 --- 分隔）。请产出一份总结文档，要求：\n\n1. 第一行先输出：# 标题（15 字以内的中文短语，概括这段时间的主要内容，不要包含日期和标点符号）。\n2. 按主题或时间脉络梳理，突出重要事项、决定、灵感、待办与值得回味的片段；偏概括与梳理，不要逐条复述。\n3. 涉及某天的具体细节时用链接引用，格式 [X日 HH:MM](QuickNotes/YYYY-MM-DD.md#HH-MM)，链接文本简短（如”5日 14:30“），不展开细节。\n4. 保留确有说明价值的图片引用（![](...) 路径原样保留），安插在相关内容附近，可加一行简短标注；没有价值的图只在其出现的日期链接处提及即可。\n5. 语言自然流畅，避免 AI 味：不堆砌形容词、不用”综上所述“等套话、不输出空洞结论。\n6. 末尾用单独的 --- 行分隔后，输出”关键词：xxx、yyy、zzz“（3~8 个）。\n7. 不要输出任何解释性文字，直接输出总结文档。";
+const LEGACY_POLISH_PROMPT: &str = "你是我的个人记录整理助手。我会给你一天之内的若干条随手记，每条以时间标题（## HH:MM）开头，条目之间以单独的 --- 行分隔。请逐条润色整理，输出要求：\n\n1. 第一行先输出：# 标题（15 字以内的中文短语，概括这一天的内容，不要包含日期和标点符号）。\n2. 一条对一条输出，保留每条原始的时间标题，条目之间用单独的 --- 行分隔。\n3. 保留所有图片引用（![](...) 路径原样保留），将图片安插在与之相关的文字附近；如有必要在图片下方加一行简短标注（如”图：现场照片“），标注不超过一行。\n4. 修正错别字、不通顺的句子，去掉口头禅与重复啰嗦，不改变事实与语气，不添加原文没有的信息。\n5. 语言自然流畅，像普通人写的笔记：不用”首先/其次/总的来说“式套话，不堆砌形容词，不输出空话，避免 AI 味。\n6. 末尾用单独的 --- 行分隔后，输出”关键词：xxx、yyy、zzz“（3~8 个，准确概括）。\n7. 不要输出任何解释性文字，直接输出润色结果。";
+const LEGACY_SUMMARY_PROMPT: &str = "你是我的个人记录梳理助手。我会给你一段时间范围内的若干天随手记（每天一个文件，条目以时间标题开头，条目间以 --- 分隔）。请产出一份总结文档，要求：\n\n1. 第一行先输出：# 标题（15 字以内的中文短语，概括这段时间的主要内容，不要包含日期和标点符号）。\n2. 按主题或时间脉络梳理，突出重要事项、决定、灵感、待办与值得回味的片段；偏概括与梳理，不要逐条复述。\n3. 涉及某天的具体细节时用链接引用，格式 [X日 HH:MM](QuickNotes/YYYY-MM-DD.md#HH-MM)，链接文本简短（如”5日 14:30“），不展开细节。\n4. 保留确有说明价值的图片引用（![](...) 路径原样保留），安插在相关内容附近，可加一行简短标注；没有价值的图只在其出现的日期链接处提及即可。\n5. 语言自然流畅，避免 AI 味：不堆砌形容词、不用”综上所述“等套话、不输出空洞结论。\n6. 末尾用单独的 --- 行分隔后，输出”关键词：xxx、yyy、zzz“（3~8 个）。\n7. 不要输出任何解释性文字，直接输出总结文档。";
+const DEFAULT_POLISH_PROMPT: &str = include_str!("../../src/lib/prompts/quick-notes-polish.md");
+const DEFAULT_SUMMARY_PROMPT: &str = include_str!("../../src/lib/prompts/quick-notes-summary.md");
+const SYNTHESIS_POLISH_PROMPT: &str =
+    include_str!("../../src/lib/prompts/quick-notes-polish-synthesis.md");
+const SYNTHESIS_SUMMARY_PROMPT: &str =
+    include_str!("../../src/lib/prompts/quick-notes-summary-synthesis.md");
+// Frozen copies of the prior shared frontend and Rust defaults.
+const PREVIOUS_POLISH_PROMPT: &str =
+    include_str!("../../src/lib/prompts/quick-notes-polish-previous.md");
+const PREVIOUS_SUMMARY_PROMPT: &str =
+    include_str!("../../src/lib/prompts/quick-notes-summary-previous.md");
 const MAIN_WINDOW_MARGIN: f64 = 24.0;
 const MINI_WINDOW_WIDTH: f64 = 260.0;
 const MINI_WINDOW_HEIGHT: f64 = 320.0;
@@ -77,8 +90,6 @@ struct MainWindowFrame {
 
 struct MainWindowLayout {
     original: MainWindowFrame,
-    split_open: bool,
-    settings_open: bool,
 }
 
 #[derive(Default)]
@@ -116,9 +127,23 @@ pub struct MiniNoteSettings {
     pub background_color: String,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AiProvider {
+    #[default]
+    OpencodeGo,
+    Compatible,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AiSettings {
+    #[serde(default)]
+    pub provider: AiProvider,
+    #[serde(default)]
+    pub go_api_key: String,
+    #[serde(default)]
+    pub go_model: String,
     #[serde(default = "default_ai_base_url")]
     pub base_url: String,
     #[serde(default)]
@@ -165,6 +190,14 @@ pub struct QuickCapturePosition {
     pub y: i32,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StartupView {
+    #[default]
+    Plan,
+    QuickNotes,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -178,6 +211,8 @@ pub struct AppSettings {
     pub hotkey: String,
     #[serde(default)]
     pub auto_start: bool,
+    #[serde(default)]
+    pub startup_view: StartupView,
     #[serde(default = "default_daily_file_settings")]
     pub daily_file: DailyFileSettings,
     #[serde(default = "default_split_view_settings")]
@@ -265,11 +300,11 @@ fn default_max_image_bytes() -> u64 {
 }
 
 fn default_polish_prompt() -> String {
-    DEFAULT_POLISH_PROMPT.to_string()
+    DEFAULT_POLISH_PROMPT.trim().to_owned()
 }
 
 fn default_summary_prompt() -> String {
-    DEFAULT_SUMMARY_PROMPT.to_string()
+    DEFAULT_SUMMARY_PROMPT.trim().to_owned()
 }
 
 fn default_price_cache_hit() -> f64 {
@@ -286,6 +321,9 @@ fn default_price_output() -> f64 {
 
 fn default_ai_settings() -> AiSettings {
     AiSettings {
+        provider: AiProvider::OpencodeGo,
+        go_api_key: String::new(),
+        go_model: String::new(),
         base_url: default_ai_base_url(),
         api_key: String::new(),
         model: default_ai_model(),
@@ -334,6 +372,7 @@ impl Default for AppSettings {
             window: default_window_settings(),
             hotkey: default_hotkey(),
             auto_start: false,
+            startup_view: StartupView::Plan,
             daily_file: default_daily_file_settings(),
             split_view: default_split_view_settings(),
             mini_note: default_mini_note_settings(),
@@ -535,10 +574,6 @@ fn strip_image_size_suffix(raw: &str) -> String {
     destination.to_string()
 }
 
-fn extract_image_paths_from_content(content: &str) -> Vec<String> {
-    content.lines().flat_map(extract_image_paths).collect()
-}
-
 fn image_mime(path: &Path) -> &'static str {
     match path
         .extension()
@@ -558,11 +593,12 @@ fn image_mime(path: &Path) -> &'static str {
 
 fn resolve_image(root: &Path, source_file: &Path, raw: &str) -> (Option<String>, String) {
     let raw_path = PathBuf::from(raw);
+    let source_dir = source_file.parent().unwrap_or(root);
     let candidates = if raw_path.is_absolute() {
         vec![raw_path]
     } else {
         vec![
-            source_file.parent().unwrap_or(root).join(raw),
+            source_dir.join(raw),
             root.join(raw),
         ]
     };
@@ -571,6 +607,17 @@ fn resolve_image(root: &Path, source_file: &Path, raw: &str) -> (Option<String>,
         if candidate.exists() {
             let status = if candidate.starts_with(root) { "ok" } else { "external" };
             return (Some(normalize(&candidate)), status.to_string());
+        }
+    }
+
+    // Older builds could move shared images into this directory during save.
+    let relative = raw.replace('\\', "/");
+    if let Some(name) = relative.strip_prefix("picture/").filter(|name| {
+        name.starts_with("topplan-") && !name.contains('/') && !name.contains("..")
+    }) {
+        let parked = source_dir.join(".topplan").join("deleted-images").join(name);
+        if parked.is_file() {
+            return (Some(normalize(&parked)), "ok".to_string());
         }
     }
 
@@ -619,73 +666,116 @@ fn collect_workspace_images(root: &Path, dir: &Path, output: &mut Vec<ImageRefer
     Ok(())
 }
 
-fn cleanup_deleted_images(dir: &Path, cutoff: SystemTime) -> Result<(), String> {
-    if !dir.exists() {
-        return Ok(());
-    }
+static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 
-    for entry in fs::read_dir(dir).map_err(|error| error.to_string())? {
-        let entry = entry.map_err(|error| error.to_string())?;
-        let path = entry.path();
-
-        if path.is_dir() {
-            if path.file_name().and_then(|name| name.to_str()) == Some(".topplan") {
-                let deleted_images = path.join("deleted-images");
-                if deleted_images.exists() {
-                    for image in fs::read_dir(&deleted_images).map_err(|error| error.to_string())? {
-                        let image = image.map_err(|error| error.to_string())?;
-                        let image_path = image.path();
-                        if !image_path.is_file() {
-                            continue;
-                        }
-                        let modified = fs::metadata(&image_path)
-                            .and_then(|metadata| metadata.modified())
-                            .unwrap_or(SystemTime::now());
-                        if modified < cutoff {
-                            fs::remove_file(&image_path).map_err(|error| error.to_string())?;
-                        }
-                    }
-                }
-            } else if path.file_name().and_then(|name| name.to_str()) == Some("deleted-images")
-                && path.parent().and_then(|parent| parent.file_name()).and_then(|name| name.to_str()) == Some(".topplan")
-            {
-                for image in fs::read_dir(&path).map_err(|error| error.to_string())? {
-                    let image = image.map_err(|error| error.to_string())?;
-                    let image_path = image.path();
-                    if !image_path.is_file() {
-                        continue;
-                    }
-                    let modified = fs::metadata(&image_path)
-                        .and_then(|metadata| metadata.modified())
-                        .unwrap_or(SystemTime::now());
-                    if modified < cutoff {
-                        fs::remove_file(&image_path).map_err(|error| error.to_string())?;
-                    }
-                }
-            } else {
-                cleanup_deleted_images(&path, cutoff)?;
+fn load_settings(path: &Path) -> Result<AppSettings, String> {
+    match fs::read_to_string(path) {
+        Ok(content) => {
+            let old: serde_json::Value = serde_json::from_str(&content).map_err(|error| error.to_string())?;
+            let legacy_ai = old.pointer("/quickNotes/ai/provider").is_none();
+            let mut settings: AppSettings = serde_json::from_value(old).map_err(|error| error.to_string())?;
+            if legacy_ai {
+                migrate_ai_provider(&mut settings.quick_notes.ai);
             }
+            migrate_ai_prompts(&mut settings.quick_notes.ai);
+            Ok(settings)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(AppSettings::default()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn migrate_ai_provider(ai: &mut AiSettings) {
+    let is_go = reqwest::Url::parse(&ai.base_url).is_ok_and(|url| {
+        url.scheme() == "https" && url.host_str() == Some("opencode.ai")
+            && ["/inference/go/", "/zen/go/"].iter().any(|prefix| url.path().starts_with(prefix))
+    });
+    if is_go {
+        ai.go_api_key = std::mem::take(&mut ai.api_key);
+        ai.base_url = default_ai_base_url();
+        ai.model = default_ai_model();
+    } else if !ai.api_key.trim().is_empty() || ai.base_url != DEFAULT_AI_BASE_URL || ai.model != DEFAULT_AI_MODEL {
+        ai.provider = AiProvider::Compatible;
+    }
+}
+
+fn migrate_ai_prompts(ai: &mut AiSettings) {
+    for (current, synthesis, previous, legacy, updated) in [
+        (
+            &mut ai.polish_prompt,
+            SYNTHESIS_POLISH_PROMPT,
+            PREVIOUS_POLISH_PROMPT,
+            LEGACY_POLISH_PROMPT,
+            DEFAULT_POLISH_PROMPT,
+        ),
+        (
+            &mut ai.summary_prompt,
+            SYNTHESIS_SUMMARY_PROMPT,
+            PREVIOUS_SUMMARY_PROMPT,
+            LEGACY_SUMMARY_PROMPT,
+            DEFAULT_SUMMARY_PROMPT,
+        ),
+    ] {
+        // The prior shared defaults were saved trimmed. The older frontend
+        // stock text had the opposite curly quotes from the older Rust text.
+        if current == synthesis.trim()
+            || current == previous.trim()
+            || current == legacy
+            || current.chars().eq(legacy.chars().map(|ch| match ch {
+                '“' => '”',
+                '”' => '“',
+                _ => ch,
+            }))
+        {
+            *current = updated.trim().to_owned();
         }
     }
-
-    Ok(())
 }
 
 #[tauri::command]
 fn get_settings(app: AppHandle) -> Result<AppSettings, String> {
-    let path = app_config_file(&app)?;
-    if !path.exists() {
-        return Ok(AppSettings::default());
+    load_settings(&app_config_file(&app)?)
+}
+
+fn update_settings(app: &AppHandle, update: impl FnOnce(AppSettings) -> Result<AppSettings, String>) -> Result<(), String> {
+    let _lock = SETTINGS_LOCK.lock().map_err(|error| error.to_string())?;
+    let path = app_config_file(app)?;
+    let settings = update(load_settings(&path)?)?;
+    let content = serde_json::to_string_pretty(&settings).map_err(|error| error.to_string())?;
+    write_text_file_atomically(&path, &content)
+}
+
+fn merge_settings_patch(target: &mut serde_json::Value, patch: &serde_json::Value) {
+    if let (Some(fields), Some(changes)) = (target.as_object_mut(), patch.as_object()) {
+        for (key, change) in changes {
+            if let Some(field) = fields.get_mut(key) {
+                merge_settings_patch(field, change);
+            }
+        }
+    } else {
+        *target = patch.clone();
     }
-    let content = fs::read_to_string(path).map_err(|error| error.to_string())?;
-    serde_json::from_str(&content).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn save_settings(app: AppHandle, settings: AppSettings) -> Result<(), String> {
-    let path = app_config_file(&app)?;
-    let content = serde_json::to_string_pretty(&settings).map_err(|error| error.to_string())?;
-    fs::write(path, content).map_err(|error| error.to_string())
+fn save_settings_patch(app: AppHandle, window: WebviewWindow, patch: serde_json::Value) -> Result<(), String> {
+    update_settings(&app, |settings| {
+        let mut merged = serde_json::to_value(settings).map_err(|error| error.to_string())?;
+        merge_settings_patch(&mut merged, &patch);
+        serde_json::from_value(merged).map_err(|error| error.to_string())
+    })?;
+    let other = if window.label() == "settings" { "main" } else { "settings" };
+    let _ = app.emit_to(other, "settings-changed", patch);
+    Ok(())
+}
+
+#[tauri::command]
+fn validate_workspace_directory(root: String) -> Result<String, String> {
+    let path = Path::new(root.trim().trim_matches('"'));
+    if !path.is_absolute() || !path.is_dir() {
+        return Err("请输入已有数据目录的完整路径，或使用目录选择器。".to_owned());
+    }
+    Ok(normalize(path))
 }
 
 #[tauri::command]
@@ -695,13 +785,14 @@ fn save_quick_capture_state(
     always_on_top: bool,
     position: Option<QuickCapturePosition>,
 ) -> Result<(), String> {
-    let mut settings = get_settings(app.clone())?;
-    settings.quick_notes.capture_draft = draft;
-    settings.quick_notes.capture_always_on_top = always_on_top;
-    if position.is_some() {
-        settings.quick_notes.capture_position = position;
-    }
-    save_settings(app, settings)
+    update_settings(&app, |mut settings| {
+        settings.quick_notes.capture_draft = draft;
+        settings.quick_notes.capture_always_on_top = always_on_top;
+        if position.is_some() {
+            settings.quick_notes.capture_position = position;
+        }
+        Ok(settings)
+    })
 }
 
 #[tauri::command]
@@ -718,13 +809,76 @@ fn read_markdown_file(path: String) -> Result<String, String> {
     fs::read_to_string(path).map_err(|error| error.to_string())
 }
 
+static MARKDOWN_WRITE_LOCK: Mutex<()> = Mutex::new(());
+static TEXT_TEMP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 #[tauri::command]
-fn write_markdown_file(path: String, content: String) -> Result<(), String> {
-    let path = PathBuf::from(path);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+fn read_markdown_file_if_exists(path: String) -> Result<Option<String>, String> {
+    match fs::read_to_string(path) {
+        Ok(content) => Ok(Some(content)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
     }
-    fs::write(path, content).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn write_markdown_file(path: String, content: String, expected: Option<String>) -> Result<bool, String> {
+    let _lock = MARKDOWN_WRITE_LOCK.lock().map_err(|error| error.to_string())?;
+    let path = PathBuf::from(path);
+    if let Some(expected) = expected {
+        let current = match fs::read_to_string(&path) {
+            Ok(content) => content,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && expected.is_empty() => String::new(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error.to_string()),
+        };
+        if current != expected {
+            return Ok(false);
+        }
+    }
+
+    write_text_file_atomically(&path, &content)?;
+    Ok(true)
+}
+
+fn write_text_file_atomically(path: &Path, content: &str) -> Result<(), String> {
+    use std::io::Write;
+
+    let permissions = match fs::metadata(path) {
+        Ok(metadata) => {
+            let permissions = metadata.permissions();
+            if permissions.readonly() {
+                return Err(format!("File is read-only: {}", path.display()));
+            }
+            Some(permissions)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.to_string()),
+    };
+    let parent = path.parent().ok_or("Path has no parent directory.")?;
+    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    let (temporary, mut file) = loop {
+        let id = TEXT_TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let temporary = parent.join(format!(".topplan-write-{}-{}.tmp", std::process::id(), id));
+        match fs::OpenOptions::new().write(true).create_new(true).open(&temporary) {
+            Ok(file) => break (temporary, file),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.to_string()),
+        }
+    };
+    let write_result = file.write_all(content.as_bytes()).and_then(|()| file.sync_all());
+    drop(file);
+    let replace_result = write_result.and_then(|()| {
+        if let Some(permissions) = permissions {
+            fs::set_permissions(&temporary, permissions)?;
+        }
+        fs::rename(&temporary, path)
+    });
+    if let Err(error) = replace_result {
+        let _ = fs::remove_file(&temporary);
+        return Err(error.to_string());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -782,15 +936,6 @@ fn scan_image_references(workspace_root: String) -> Result<Vec<ImageReference>, 
 }
 
 #[tauri::command]
-fn cleanup_stale_deleted_images(workspace_root: String, max_age_hours: u64) -> Result<(), String> {
-    let root = PathBuf::from(workspace_root);
-    let cutoff = SystemTime::now()
-        .checked_sub(Duration::from_secs(max_age_hours.saturating_mul(60 * 60)))
-        .unwrap_or(UNIX_EPOCH);
-    cleanup_deleted_images(&root, cutoff)
-}
-
-#[tauri::command]
 fn resolve_local_asset(path: String) -> Result<Option<String>, String> {
     let path = PathBuf::from(path);
     Ok(path.exists().then(|| normalize(&path)))
@@ -802,63 +947,6 @@ fn read_local_image_data_url(path: String) -> Result<String, String> {
     let bytes = fs::read(&path).map_err(|error| error.to_string())?;
     let encoded = general_purpose::STANDARD.encode(bytes);
     Ok(format!("data:{};base64,{}", image_mime(&path), encoded))
-}
-
-#[tauri::command]
-fn reconcile_picture_assets(active_file_path: String, content: String) -> Result<(), String> {
-    let active_path = PathBuf::from(active_file_path);
-    let Some(parent) = active_path.parent() else {
-        return Ok(());
-    };
-
-    let picture_dir = parent.join("picture");
-    let trash_dir = parent.join(".topplan").join("deleted-images");
-    fs::create_dir_all(&trash_dir).map_err(|error| error.to_string())?;
-
-    let referenced: HashSet<String> = extract_image_paths_from_content(&content)
-        .into_iter()
-        .filter_map(|raw| {
-            let normalized = raw.replace('\\', "/");
-            normalized
-                .strip_prefix("picture/")
-                .filter(|name| !name.contains('/') && !name.contains(".."))
-                .map(|name| name.to_string())
-        })
-        .collect();
-
-    fs::create_dir_all(&picture_dir).map_err(|error| error.to_string())?;
-
-    for file_name in &referenced {
-        let current = picture_dir.join(file_name);
-        let deleted = trash_dir.join(file_name);
-        if !current.exists() && deleted.exists() {
-            fs::rename(&deleted, &current).map_err(|error| error.to_string())?;
-        }
-    }
-
-    for entry in fs::read_dir(&picture_dir).map_err(|error| error.to_string())? {
-        let entry = entry.map_err(|error| error.to_string())?;
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
-            continue;
-        };
-        if !file_name.starts_with("topplan-") {
-            continue;
-        }
-        if referenced.contains(file_name) {
-            continue;
-        }
-        let deleted = trash_dir.join(file_name);
-        if deleted.exists() {
-            fs::remove_file(&deleted).map_err(|error| error.to_string())?;
-        }
-        fs::rename(&path, deleted).map_err(|error| error.to_string())?;
-    }
-
-    Ok(())
 }
 
 #[tauri::command]
@@ -1127,6 +1215,7 @@ fn delete_quick_note_ai_versions(
     folder_path: Option<String>,
     kind: String,
     range_key: String,
+    keep_name: Option<String>,
 ) -> Result<(), String> {
     let root = folder_path
         .map(PathBuf::from)
@@ -1151,7 +1240,8 @@ fn delete_quick_note_ai_versions(
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
         };
-        if name.starts_with(expected_prefix)
+        if keep_name.as_deref() != Some(name)
+            && name.starts_with(expected_prefix)
             && ai_file_range_key(name).as_deref() == Some(range_key.as_str())
         {
             fs::remove_file(path).map_err(|error| error.to_string())?;
@@ -1167,6 +1257,7 @@ struct AiGenerationRegistry(Mutex<HashMap<String, futures_util::future::AbortHan
 #[serde(rename_all = "camelCase")]
 pub struct AiGenerateRequest {
     pub generation_id: String,
+    pub provider: AiProvider,
     pub base_url: String,
     pub api_key: String,
     pub model: String,
@@ -1180,14 +1271,7 @@ pub struct AiGenerateRequest {
 }
 
 fn read_settings_file(app: &AppHandle) -> AppSettings {
-    let path = app_config_file(app);
-    match path {
-        Ok(path) if path.exists() => fs::read_to_string(&path)
-            .ok()
-            .and_then(|content| serde_json::from_str(&content).ok())
-            .unwrap_or_default(),
-        _ => AppSettings::default(),
-    }
+    app_config_file(app).and_then(|path| load_settings(&path)).unwrap_or_default()
 }
 
 fn ai_usage_file(app: &AppHandle) -> Result<PathBuf, String> {
@@ -1253,8 +1337,15 @@ fn emit_ai_sse_values(
     values: Vec<serde_json::Value>,
     usage: &mut Option<serde_json::Value>,
     output: &mut String,
-) {
+) -> Result<(), String> {
     for value in values {
+        if let Some(error) = value.get("error").filter(|value| !value.is_null()) {
+            return Err(error.get("message").and_then(|message| message.as_str())
+                .unwrap_or("AI 流返回错误。").to_owned());
+        }
+        if value.pointer("/choices/0/finish_reason").and_then(|value| value.as_str()) == Some("length") {
+            return Err("AI 输出达到长度上限，可缩短笔记范围后重试。".to_owned());
+        }
         if let Some(delta) = value.pointer("/choices/0/delta/content").and_then(|v| v.as_str()) {
             output.push_str(delta);
             let _ = app.emit(
@@ -1272,9 +1363,10 @@ fn emit_ai_sse_values(
             *usage = Some(current_usage.clone());
         }
     }
+    Ok(())
 }
 
-fn record_ai_usage(app: &AppHandle, usage_value: &serde_json::Value) {
+fn record_ai_usage(app: &AppHandle, usage_value: &serde_json::Value, provider: AiProvider) {
     let prompt_tokens = usage_value.get("prompt_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
     let completion_tokens = usage_value.get("completion_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
     let cached_tokens = usage_value
@@ -1282,11 +1374,14 @@ fn record_ai_usage(app: &AppHandle, usage_value: &serde_json::Value) {
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
 
-    let settings = read_settings_file(app);
-    let ai = settings.quick_notes.ai;
-    let estimated_cost = cached_tokens as f64 / 1e6 * ai.price_cache_hit
-        + prompt_tokens.saturating_sub(cached_tokens) as f64 / 1e6 * ai.price_cache_miss
-        + completion_tokens as f64 / 1e6 * ai.price_output;
+    let estimated_cost = if provider == AiProvider::Compatible {
+        let ai = read_settings_file(app).quick_notes.ai;
+        cached_tokens as f64 / 1e6 * ai.price_cache_hit
+            + prompt_tokens.saturating_sub(cached_tokens) as f64 / 1e6 * ai.price_cache_miss
+            + completion_tokens as f64 / 1e6 * ai.price_output
+    } else {
+        0.0
+    };
 
     let Ok(file) = ai_usage_file(app) else {
         return;
@@ -1317,32 +1412,43 @@ fn record_ai_usage(app: &AppHandle, usage_value: &serde_json::Value) {
 }
 
 #[tauri::command]
+async fn list_opencode_go_models(app: AppHandle, api_key: String) -> Result<Vec<opencode_go::GoModel>, String> {
+    let key = opencode_go::api_key(&app, &api_key)?;
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("TopPlan/", env!("CARGO_PKG_VERSION")))
+        .build().map_err(|error| error.to_string())?;
+    opencode_go::models(&client, &key).await
+}
+
+fn append_sse_chunk(buffer: &mut String, pending: &mut Vec<u8>, chunk: &[u8]) -> Result<(), String> {
+    pending.extend_from_slice(chunk);
+    match std::str::from_utf8(pending) {
+        Ok(text) => {
+            buffer.push_str(text);
+            pending.clear();
+        }
+        Err(error) if error.error_len().is_none() => {
+            let end = error.valid_up_to();
+            buffer.push_str(std::str::from_utf8(&pending[..end]).map_err(|error| error.to_string())?);
+            pending.drain(..end);
+        }
+        Err(error) => return Err(error.to_string()),
+    }
+    Ok(())
+}
+
+#[tauri::command]
 async fn call_ai_stream(
     app: AppHandle,
     state: State<'_, AiGenerationRegistry>,
-    request: AiGenerateRequest,
+    mut request: AiGenerateRequest,
 ) -> Result<(), String> {
     let client = reqwest::Client::builder()
+        .user_agent(concat!("TopPlan/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(600))
         .build()
         .map_err(|error| error.to_string())?;
-
-    let url = format!("{}/chat/completions", request.base_url.trim_end_matches('/'));
-    let mut body = serde_json::json!({
-        "model": request.model,
-        "messages": request.messages,
-        "stream": true,
-    });
-    if let Some(max_tokens) = request.max_completion_tokens {
-        body["max_completion_tokens"] = serde_json::json!(max_tokens);
-    }
-    if let Some(temperature) = request.temperature {
-        body["temperature"] = serde_json::json!(temperature);
-    }
-    if let Some(thinking) = request.thinking {
-        body["thinking"] = serde_json::json!(thinking);
-    }
 
     let generation_id = request.generation_id.clone();
     let outer_generation_id = generation_id.clone();
@@ -1351,11 +1457,40 @@ async fn call_ai_stream(
     state.0.lock().unwrap().insert(generation_id.clone(), abort_handle);
 
     let operation = async move {
-        let response = client
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", request.api_key))
-            .header("Content-Type", "application/json")
-            .json(&body)
+        let mut body = serde_json::json!({ "stream": true });
+        let http_request = if request.provider == AiProvider::OpencodeGo {
+            let key = opencode_go::api_key(&app, &request.api_key)?;
+            let catalog = opencode_go::models(&client, &key).await?;
+            let selected = opencode_go::select_model(&catalog, &request.model)?;
+            if !selected.accepts_images {
+                opencode_go::text_only(&mut request.messages);
+            }
+            body["model"] = serde_json::json!(selected.id);
+            body["stream_options"] = serde_json::json!({ "include_usage": true });
+            if let Some(effort) = &selected.reasoning_effort {
+                body["reasoning_effort"] = serde_json::json!(effort);
+            }
+            let target = 32_768_u64;
+            body["max_completion_tokens"] = serde_json::json!(selected.output_limit.unwrap_or(target).min(target));
+            client.post(opencode_go::CHAT_URL)
+                .bearer_auth(key)
+                .header("x-opencode-session", &generation_id)
+        } else {
+            body["model"] = serde_json::json!(request.model);
+            if let Some(max_tokens) = request.max_completion_tokens {
+                body["max_completion_tokens"] = serde_json::json!(max_tokens);
+            }
+            if let Some(temperature) = request.temperature {
+                body["temperature"] = serde_json::json!(temperature);
+            }
+            if let Some(thinking) = request.thinking {
+                body["thinking"] = serde_json::json!(thinking);
+            }
+            client.post(format!("{}/chat/completions", request.base_url.trim_end_matches('/')))
+                .bearer_auth(&request.api_key)
+        };
+        body["messages"] = serde_json::json!(request.messages);
+        let response = http_request.json(&body)
             .send()
             .await
             .map_err(|error| error.to_string())?;
@@ -1370,31 +1505,35 @@ async fn call_ai_stream(
 
         let mut stream = response.bytes_stream();
         let mut buffer = String::new();
+        let mut pending_utf8 = Vec::new();
         let mut usage: Option<serde_json::Value> = None;
         let mut output = String::new();
 
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|error| error.to_string())?;
-            buffer.push_str(&String::from_utf8_lossy(&chunk));
+            append_sse_chunk(&mut buffer, &mut pending_utf8, &chunk)?;
             emit_ai_sse_values(
                 &app,
                 &generation_id,
                 drain_ai_sse_events(&mut buffer, false),
                 &mut usage,
                 &mut output,
-            );
+            )?;
         }
 
+        if !pending_utf8.is_empty() {
+            return Err("AI 响应在字符传输完成前中断。".to_owned());
+        }
         emit_ai_sse_values(
             &app,
             &generation_id,
             drain_ai_sse_events(&mut buffer, true),
             &mut usage,
             &mut output,
-        );
+        )?;
 
         if let Some(current_usage) = &usage {
-            record_ai_usage(&app, current_usage);
+            record_ai_usage(&app, current_usage, request.provider);
             let _ = app.emit(
                 "ai-done",
                 serde_json::json!({ "generationId": generation_id, "usage": current_usage, "content": output }),
@@ -1517,6 +1656,33 @@ fn show_main_window(app: AppHandle) -> Result<(), String> {
         window.unminimize().map_err(|error| error.to_string())?;
         window.set_focus().map_err(|error| error.to_string())?;
     }
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_settings_window(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("settings") {
+        window.show().map_err(|error| error.to_string())?;
+        window.unminimize().map_err(|error| error.to_string())?;
+        return window.set_focus().map_err(|error| error.to_string());
+    }
+
+    let window = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("index.html?topplanMode=settings".into()))
+        .title("TopPlan · 设置")
+        .inner_size(720.0, 540.0)
+        .min_inner_size(460.0, 330.0)
+        .center()
+        .decorations(false)
+        .visible(false)
+        .build()
+        .map_err(|error| error.to_string())?;
+    let settings_window = window.clone();
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            let _ = settings_window.hide();
+        }
+    });
     Ok(())
 }
 
@@ -1966,12 +2132,10 @@ fn expanded_window_geometry(
     (expanded_x, expanded_inner_width)
 }
 
-const SETTINGS_PANEL_WIDTH: f64 = 320.0;
-
-fn set_main_layout_open(
-    app: &AppHandle,
-    registry: &State<'_, MainWindowLayoutRegistry>,
-    panel: MainWindowPanel,
+#[tauri::command]
+fn set_main_split_open(
+    app: AppHandle,
+    registry: State<'_, MainWindowLayoutRegistry>,
     open: bool,
 ) -> Result<(), String> {
     let Some(window) = app.get_webview_window("main") else {
@@ -1995,20 +2159,13 @@ fn set_main_layout_open(
                 inner_height: inner_size.height,
                 outer_width: outer_size.width,
             },
-            split_open: false,
-            settings_open: false,
         });
     }
 
     let Some(current) = layout.as_mut() else {
         return Ok(());
     };
-    match panel {
-        MainWindowPanel::Split => current.split_open = open,
-        MainWindowPanel::Settings => current.settings_open = open,
-    }
-
-    if !current.split_open && !current.settings_open {
+    if !open {
         let original = current.original;
         window
             .set_size(tauri::Size::Physical(tauri::PhysicalSize::new(
@@ -2031,17 +2188,11 @@ fn set_main_layout_open(
         return Ok(());
     };
     let work_area = monitor.work_area();
-    let scale = window.scale_factor().map_err(|error| error.to_string())?;
-    let settings_width = (SETTINGS_PANEL_WIDTH * scale).round() as u32;
-    let split_width = current.original.inner_width;
-    let additional_width = split_width
-        .saturating_mul(u32::from(current.split_open))
-        .saturating_add(settings_width.saturating_mul(u32::from(current.settings_open)));
     let (expanded_x, expanded_inner_width) = expanded_window_geometry(
         current.original.x,
         current.original.inner_width,
         current.original.outer_width,
-        additional_width,
+        current.original.inner_width,
         work_area.position.x,
         work_area.size.width,
     );
@@ -2058,30 +2209,6 @@ fn set_main_layout_open(
         )))
         .map_err(|error| error.to_string())?;
     Ok(())
-}
-
-#[derive(Clone, Copy)]
-enum MainWindowPanel {
-    Split,
-    Settings,
-}
-
-#[tauri::command]
-fn set_main_split_open(
-    app: AppHandle,
-    registry: State<'_, MainWindowLayoutRegistry>,
-    open: bool,
-) -> Result<(), String> {
-    set_main_layout_open(&app, &registry, MainWindowPanel::Split, open)
-}
-
-#[tauri::command]
-fn set_main_settings_open(
-    app: AppHandle,
-    registry: State<'_, MainWindowLayoutRegistry>,
-    open: bool,
-) -> Result<(), String> {
-    set_main_layout_open(&app, &registry, MainWindowPanel::Settings, open)
 }
 
 fn is_mini_note_window_label(label: &str) -> bool {
@@ -2394,6 +2521,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
+                let _ = window.unminimize();
                 let _ = window.set_focus();
             }
         }))
@@ -2418,34 +2546,35 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_settings,
-            save_settings,
+            save_settings_patch,
+            validate_workspace_directory,
             save_quick_capture_state,
             list_markdown_files,
             read_markdown_file,
+            read_markdown_file_if_exists,
             write_markdown_file,
             create_markdown_file,
             rename_markdown_file,
             scan_image_references,
-            cleanup_stale_deleted_images,
             resolve_local_asset,
             read_local_image_data_url,
-            reconcile_picture_assets,
             save_pasted_image,
             save_quick_note_image,
             list_quick_note_days,
             delete_quick_note_file,
             delete_quick_note_ai_versions,
             call_ai_stream,
+            list_opencode_go_models,
             cancel_ai_generation,
             test_ai_connection,
             get_ai_usage,
             show_main_window,
+            open_settings_window,
             open_quick_capture_window,
             open_external_url,
             open_mini_note_window,
             open_mini_note_pair,
             set_main_split_open,
-            set_main_settings_open,
             get_mini_note_click_through_state,
             set_mini_note_click_through,
             open_file_in_main,
@@ -2460,6 +2589,58 @@ mod tests {
     use super::{click_through_style, drain_ai_sse_events, expanded_split_geometry, mini_control_geometry};
     use tauri::{PhysicalPosition, PhysicalSize};
     use windows::Win32::UI::WindowsAndMessaging::{WS_EX_LAYERED, WS_EX_TRANSPARENT};
+
+    #[test]
+    fn competing_markdown_writes_keep_the_first_committed_revision() {
+        use std::{fs, sync::Barrier, thread};
+        let dir = std::env::temp_dir().join(format!("topplan-write-test-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("plan.md");
+        let original = "\u{feff}# 计划\r\n原文\r\n";
+        let path_text = path.to_string_lossy().into_owned();
+        assert!(super::write_markdown_file(path_text.clone(), original.into(), Some(String::new())).unwrap());
+        let start = Barrier::new(2);
+        let writes = thread::scope(|scope| {
+            let workers: Vec<_> = ["甲", "乙"].into_iter().map(|line| {
+                let start = &start;
+                let path = path_text.clone();
+                scope.spawn(move || {
+                    start.wait();
+                    super::write_markdown_file(path, format!("{original}{line}\r\n"), Some(original.into())).unwrap()
+                })
+            }).collect();
+            workers.into_iter().filter_map(|worker| worker.join().unwrap().then_some(())).count()
+        });
+        assert_eq!(writes, 1);
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved == format!("{original}甲\r\n") || saved == format!("{original}乙\r\n"));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn plan_save_preserves_shared_and_legacy_image_references() {
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("topplan-image-test-{}", std::process::id()));
+        let picture = dir.join("picture");
+        let legacy = dir.join(".topplan").join("deleted-images");
+        fs::create_dir_all(&picture).unwrap();
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(picture.join("topplan-shared.png"), b"shared").unwrap();
+        fs::write(legacy.join("topplan-legacy.png"), b"legacy").unwrap();
+        let first = dir.join("a.md");
+        let second = dir.join("b.md");
+        fs::write(&second, "![](picture/topplan-shared.png)\n![](picture/topplan-legacy.png)").unwrap();
+        assert!(super::write_markdown_file(first.to_string_lossy().into_owned(), "只改正文".into(), None).unwrap());
+        let mut refs = Vec::new();
+        super::collect_image_references(&dir, &second, &mut refs).unwrap();
+        assert_eq!(refs.len(), 2);
+        assert!(refs.iter().all(|image| image.status == "ok"));
+        assert_eq!(fs::read(picture.join("topplan-shared.png")).unwrap(), b"shared");
+        assert_eq!(fs::read(legacy.join("topplan-legacy.png")).unwrap(), b"legacy");
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn click_through_style_adds_required_flags_without_dropping_existing_ones() {
@@ -2485,10 +2666,114 @@ mod tests {
     }
 
     #[test]
-    fn settings_window_keeps_a_320_css_pixel_extension_at_150_percent_dpi() {
-        let (x, width) = super::expanded_window_geometry(24, 630, 645, 480, 0, 2560);
-        assert_eq!(x, 24);
-        assert_eq!(width, 1110);
+    fn settings_patch_preserves_capture_draft_and_other_window_changes() {
+        let mut settings = serde_json::to_value(super::AppSettings::default()).unwrap();
+        settings["quickNotes"]["captureDraft"] = serde_json::json!("刚保存的草稿");
+        settings["activeFilePath"] = serde_json::json!("today.md");
+        super::merge_settings_patch(&mut settings, &serde_json::json!({
+            "quickNotes": { "ai": { "model": "new-model" } },
+            "miniNote": { "opacity": 0.7 }
+        }));
+        let settings: super::AppSettings = serde_json::from_value(settings).unwrap();
+        assert_eq!(settings.active_file_path.as_deref(), Some("today.md"));
+        assert_eq!(settings.quick_notes.capture_draft, "刚保存的草稿");
+        assert_eq!(settings.quick_notes.ai.model, "new-model");
+        assert_eq!(settings.mini_note.opacity, 0.7);
+    }
+
+    #[test]
+    fn legacy_go_configuration_keeps_its_key_and_custom_prompt() {
+        let mut ai = super::default_ai_settings();
+        ai.base_url = "https://opencode.ai/zen/go/v1".into();
+        ai.api_key = "fixture-key".into();
+        ai.polish_prompt = super::LEGACY_POLISH_PROMPT.into();
+        ai.summary_prompt = "我的总结规则".into();
+        super::migrate_ai_provider(&mut ai);
+        super::migrate_ai_prompts(&mut ai);
+        assert_eq!(ai.provider, super::AiProvider::OpencodeGo);
+        assert_eq!(ai.go_api_key, "fixture-key");
+        assert!(ai.api_key.is_empty());
+        assert!(ai.go_model.is_empty());
+        assert_eq!(ai.polish_prompt, super::DEFAULT_POLISH_PROMPT.trim());
+        assert_eq!(ai.summary_prompt, "我的总结规则");
+    }
+
+    #[test]
+    fn quick_notes_stock_prompts_migrate_on_settings_load() {
+        use super::{
+            AiProvider, DEFAULT_POLISH_PROMPT, DEFAULT_SUMMARY_PROMPT, LEGACY_POLISH_PROMPT,
+            LEGACY_SUMMARY_PROMPT, PREVIOUS_POLISH_PROMPT, PREVIOUS_SUMMARY_PROMPT,
+            SYNTHESIS_POLISH_PROMPT, SYNTHESIS_SUMMARY_PROMPT,
+        };
+
+        let path = std::env::temp_dir().join(format!(
+            "topplan-prompt-migration-test-{}.json",
+            std::process::id()
+        ));
+        let legacy_frontend_summary = LEGACY_SUMMARY_PROMPT
+            .replace('“', "\0")
+            .replace('”', "“")
+            .replace('\0', "”");
+        let custom_polish = format!("{}\n", PREVIOUS_POLISH_PROMPT.trim());
+        let custom_summary = LEGACY_SUMMARY_PROMPT.replacen('”', "“", 1);
+        let cases = [
+            (
+                AiProvider::OpencodeGo,
+                SYNTHESIS_POLISH_PROMPT.trim(),
+                SYNTHESIS_SUMMARY_PROMPT.trim(),
+                DEFAULT_POLISH_PROMPT.trim(),
+                DEFAULT_SUMMARY_PROMPT.trim(),
+            ),
+            (
+                AiProvider::OpencodeGo,
+                PREVIOUS_POLISH_PROMPT.trim(),
+                PREVIOUS_SUMMARY_PROMPT.trim(),
+                DEFAULT_POLISH_PROMPT.trim(),
+                DEFAULT_SUMMARY_PROMPT.trim(),
+            ),
+            (
+                AiProvider::Compatible,
+                LEGACY_POLISH_PROMPT,
+                legacy_frontend_summary.as_str(),
+                DEFAULT_POLISH_PROMPT.trim(),
+                DEFAULT_SUMMARY_PROMPT.trim(),
+            ),
+            (
+                AiProvider::OpencodeGo,
+                custom_polish.as_str(),
+                custom_summary.as_str(),
+                custom_polish.as_str(),
+                custom_summary.as_str(),
+            ),
+        ];
+        for (provider, polish, summary, expected_polish, expected_summary) in cases {
+            let stored = serde_json::json!({
+                "quickNotes": { "ai": {
+                    "provider": provider,
+                    "polishPrompt": polish,
+                    "summaryPrompt": summary
+                } }
+            });
+            std::fs::write(&path, stored.to_string()).unwrap();
+            let loaded = super::load_settings(&path);
+            std::fs::remove_file(&path).unwrap();
+            let ai = loaded.unwrap().quick_notes.ai;
+            assert_eq!(ai.provider, provider);
+            assert_eq!(ai.polish_prompt, expected_polish);
+            assert_eq!(ai.summary_prompt, expected_summary);
+        }
+    }
+
+    #[test]
+    fn ai_stream_keeps_chinese_characters_split_between_http_chunks() {
+        let mut buffer = String::new();
+        let mut pending = Vec::new();
+        let utf8 = "data: 中文\n\n".as_bytes();
+        for byte in utf8 {
+            super::append_sse_chunk(&mut buffer, &mut pending, &[*byte]).unwrap();
+        }
+        assert_eq!(buffer, "data: 中文\n\n");
+        assert!(pending.is_empty());
     }
 
     #[test]

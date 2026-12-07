@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TopPlan · 融合计划页原型</title>
+  <link rel="icon" href="../../public/topplan-icon-title.png">
+  <style>
+    :root{color-scheme:light dark;--desk:#fff;--paper:#fff;--ink:#172033;--label:#586a7d;--active:#32699c;--tint:#eaf4fd;--edge:#e7ebef;--shade:#20354a14;font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif;color:var(--ink);background:var(--desk)}
+    @media(prefers-color-scheme:dark){:root{--desk:#142131;--paper:#1b2a3b;--ink:#edf4fc;--label:#afc0d2;--active:#b9dcf7;--tint:#20364a;--edge:#34475c;--shade:#0003}}
+    *{box-sizing:border-box}body{margin:0}button,a{font:inherit}button{border:0;color:inherit;background:transparent;cursor:pointer}button:focus-visible,a:focus-visible{outline:2px solid var(--active);outline-offset:3px}
+    .mast{max-width:1210px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px clamp(12px,3vw,40px)}
+    .brand,.mast nav,.sizes{display:flex;align-items:center;gap:8px}.brand{font-weight:680}.brand img{width:25px;height:25px}.brand span{color:var(--label);font-size:13px;font-weight:450}
+    a{color:var(--active);text-decoration:none}a:hover{text-decoration:underline}.mast nav{gap:13px;font-size:12px}.sizes{gap:1px;background:var(--tint);border-radius:7px;padding:2px}.sizes button{padding:4px 8px;border-radius:5px;color:var(--label)}.sizes [aria-pressed=true]{background:var(--paper);color:var(--ink);box-shadow:0 1px 3px var(--shade)}
+    main{--frame:420px;display:grid;grid-template-columns:minmax(0,var(--frame)) minmax(182px,212px);align-items:start;justify-content:center;gap:clamp(24px,4vw,60px);padding:12px 20px 28px;margin:0 auto}
+    main[data-size=wide]{--frame:860px}iframe{height:640px;width:100%;display:block;border:0;outline:1px solid var(--edge);border-radius:10px;background:var(--paper)}main[data-size=wide] iframe{height:min(760px,max(600px,84vh))}
+    aside{margin-top:22px}h1{font-size:22px;letter-spacing:-.035em;margin:0 0 13px}.styles{display:grid;gap:6px}.styles button{display:block;text-align:left;padding:9px 12px;border-radius:8px;background:transparent}.styles button[aria-pressed=true]{background:var(--paper);box-shadow:0 1px 4px var(--shade)}.styles b,.styles span{display:block}.styles b{font-size:15px;font-weight:650}.styles button:first-child b{font-family:"STZhongsong","SimSun",serif;font-size:17px}.styles span,aside p{color:var(--label);font-size:12px;margin:3px 0 0}.styles button[aria-pressed=true] b{color:var(--active)}
+    aside p{margin:15px 4px 0;line-height:1.75}aside a{display:inline-block;margin:12px 4px;font-size:12px}
+    @media(max-width:720px){.mast{padding:10px 12px}.mast nav{gap:8px}main,main[data-size=wide]{grid-template-columns:minmax(0,var(--frame));gap:0;padding:2px 7px 22px}iframe,main[data-size=wide] iframe{height:min(690px,calc(100dvh - 60px));min-height:375px}aside{margin:14px 7px 0}h1{font-size:16px}.styles{grid-template-columns:1fr 1fr}.brand span{display:none}}
+  </style>
+</head>
+<body>
+  <header class="mast"><div class="brand"><img src="../../public/topplan-icon-title.png" alt="">TopPlan <span>/ 计划页原型</span></div><nav aria-label="原型窗口"><div class="sizes"><button data-size="compact">窄窗</button><button data-size="wide">宽窗</button></div><a href="./topplan-plan-comparison.html">上轮对比 ↗</a></nav></header>
+  <main id="stage" data-size="compact">
+    <iframe title="融合计划页"></iframe>
+    <aside>
+      <h1>阅读排版</h1>
+      <div class="styles" role="group" aria-label="选择阅读排版">
+        <button data-reading="paper"><b>书页</b><span>宋体章节标题，舒展的段落间距</span></button>
+        <button data-reading="list"><b>紧凑清单</b><span>逐项留白，长任务悬挂缩进</span></button>
+      </div>
+      <p>底栏可打开目录、核对当前段落。点「···」可切换排版、插入时间或撤销。</p>
+      <p>试写内容保留在当前页面会话。</p>
+      <a href="./topplan-workbench-review.md#plan-fusion">设计与验收 ↗</a>
+    </aside>
+  </main>
+  <script>
+    const url=new URL(location.href),frame=document.querySelector('iframe'),stage=document.querySelector('#stage');
+    let reading=url.searchParams.get('reading')==='list'?'list':'paper';
+    function remember(key,value){if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);history.replaceState(null,'',url);}
+    function style(value,notify=false){
+      reading=value;remember('reading',value==='paper'?'':value);
+      for(const b of document.querySelectorAll('button[data-reading]'))b.setAttribute('aria-pressed',String(b.dataset.reading===value));
+      if(notify)frame.contentWindow.postMessage({type:'topplan-set-reading',style:value},'*');
+    }
+    function size(value){
+      stage.dataset.size=value;remember('size',value==='wide'?value:'');
+      for(const b of document.querySelectorAll('button[data-size]'))b.setAttribute('aria-pressed',String(b.dataset.size===value));
+    }
+    for(const b of document.querySelectorAll('button[data-size]'))b.onclick=()=>size(b.dataset.size);
+    for(const b of document.querySelectorAll('button[data-reading]'))b.onclick=()=>style(b.dataset.reading,true);
+    window.addEventListener('message',e=>{if(e.source===frame.contentWindow&&e.data?.type==='topplan-reading-style'&&['paper','list'].includes(e.data.style))style(e.data.style);});
+    size(url.searchParams.get('size')==='wide'?'wide':'compact');style(reading);
+    frame.src='./topplan-workbench-prototype.html?embed=1&workspace=plan&design=fusion&reading='+reading;
+  </script>
+</body>
+</html>

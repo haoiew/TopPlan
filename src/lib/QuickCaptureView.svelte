@@ -3,7 +3,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { Bold, Hash, Image as ImageIcon, Italic, List, ListOrdered, Pin, PinOff, Send, Strikethrough, Type, X, Code } from '@lucide/svelte';
   import RichMarkdownEditor from './RichMarkdownEditor.svelte';
-  import { appendEntry } from './quickNotes';
+  import { appendEntry, appendQuickNoteFile } from './quickNotes';
   import { createPasteAwareCtrlEnterShortcut } from './quickNoteShortcuts';
   import {
     getSettings,
@@ -12,13 +12,11 @@
     isTauriRuntime,
     onSettingsChanged,
     readLocalImageDataUrl,
-    readMarkdownFile,
     saveQuickCaptureState,
     saveQuickNoteImage,
     selectImageFile,
     setAlwaysOnTop,
     startWindowDrag,
-    writeMarkdownFile,
   } from './tauriClient';
   import type { AppSettings } from '../types';
 
@@ -119,19 +117,11 @@
       const fileName = dateFileName();
       const path = joinPath(quickNotesRoot, fileName);
       const mock = getTestMock();
-      let existing = mock?.files.get(fileName) ?? '';
-      if (!mock) {
-        try {
-          existing = await readMarkdownFile(path);
-        } catch {
-          existing = '';
-        }
-      }
-      const next = appendEntry(existing, value, new Date());
+      const now = new Date();
       if (mock) {
-        mock.files.set(fileName, next);
+        mock.files.set(fileName, appendEntry(mock.files.get(fileName) ?? '', value, now));
       } else {
-        await writeMarkdownFile(path, next);
+        await appendQuickNoteFile(path, value, now);
       }
       await emitQuickNotesChanged({ fileName, path }).catch(() => undefined);
       draft = '';

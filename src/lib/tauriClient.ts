@@ -1,10 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
-import { emit, listen } from '@tauri-apps/api/event';
+import { emit, emitTo, listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import { enable, disable, isEnabled } from '@tauri-apps/plugin-autostart';
 import { register, unregister, type ShortcutEvent } from '@tauri-apps/plugin-global-shortcut';
 import { getCurrentWindow, LogicalSize, type PhysicalPosition, type PhysicalSize } from '@tauri-apps/api/window';
-import type { AppSettings, ImageReference, PlanFile } from '../types';
+import type { AiProvider, AppSettings, ImageReference, PlanFile, SettingsPatch } from '../types';
 
 export type ResizeDirection = 'East' | 'North' | 'NorthEast' | 'NorthWest' | 'South' | 'SouthEast' | 'SouthWest' | 'West';
 export type WindowFrame = {
@@ -36,9 +36,28 @@ export async function getSettings(): Promise<AppSettings> {
   return invoke<AppSettings>('get_settings');
 }
 
-export async function saveSettings(settings: AppSettings): Promise<void> {
+export function mergeSettings(settings: AppSettings, patch: SettingsPatch): AppSettings {
+  return {
+    ...settings,
+    ...patch,
+    window: { ...settings.window, ...patch.window },
+    dailyFile: { ...settings.dailyFile, ...patch.dailyFile },
+    miniNote: { ...settings.miniNote, ...patch.miniNote },
+    quickNotes: {
+      ...settings.quickNotes,
+      ...patch.quickNotes,
+      ai: { ...settings.quickNotes.ai, ...patch.quickNotes?.ai },
+    },
+  };
+}
+
+let settingsWrites = Promise.resolve();
+
+export async function saveSettings(patch: SettingsPatch): Promise<void> {
   requireTauri();
-  await invoke('save_settings', { settings });
+  const write = settingsWrites.then(() => invoke<void>('save_settings_patch', { patch }));
+  settingsWrites = write.catch(() => {});
+  return write;
 }
 
 export async function saveQuickCaptureState(
@@ -91,19 +110,25 @@ export async function readMarkdownFile(path: string): Promise<string> {
   return invoke<string>('read_markdown_file', { path });
 }
 
-export async function writeMarkdownFile(path: string, content: string): Promise<void> {
+export async function readMarkdownFileIfExists(path: string): Promise<string | null> {
   requireTauri();
-  await invoke('write_markdown_file', { path, content });
+  return invoke<string | null>('read_markdown_file_if_exists', { path });
+}
+
+export async function writeMarkdownFile(path: string, content: string, expected?: string): Promise<void> {
+  if (!(await tryWriteMarkdownFile(path, content, expected))) {
+    throw new Error('Markdown file changed on disk: ' + path);
+  }
+}
+
+export async function tryWriteMarkdownFile(path: string, content: string, expected?: string): Promise<boolean> {
+  requireTauri();
+  return invoke<boolean>('write_markdown_file', { path, content, expected });
 }
 
 export async function scanImageReferences(workspaceRoot: string): Promise<ImageReference[]> {
   requireTauri();
   return invoke<ImageReference[]>('scan_image_references', { workspaceRoot });
-}
-
-export async function cleanupStaleDeletedImages(workspaceRoot: string, maxAgeHours = 24): Promise<void> {
-  requireTauri();
-  await invoke('cleanup_stale_deleted_images', { workspaceRoot, maxAgeHours });
 }
 
 export async function readLocalImageDataUrl(path: string): Promise<string> {
@@ -114,11 +139,6 @@ export async function readLocalImageDataUrl(path: string): Promise<string> {
 export async function resolveLocalAsset(path: string): Promise<string | null> {
   requireTauri();
   return invoke<string | null>('resolve_local_asset', { path });
-}
-
-export async function reconcilePictureAssets(activeFilePath: string, content: string): Promise<void> {
-  requireTauri();
-  await invoke('reconcile_picture_assets', { activeFilePath, content });
 }
 
 export async function setAlwaysOnTop(alwaysOnTop: boolean): Promise<void> {
@@ -219,9 +239,32 @@ export async function setMainSplitOpen(open: boolean): Promise<void> {
   await invoke('set_main_split_open', { open });
 }
 
-export async function setMainSettingsOpen(open: boolean): Promise<void> {
-  requireTauri();
-  await invoke('set_main_settings_open', { open });
+export async function openSettingsWindow(): Promise<void> {
+  if (isTauriRuntime) {
+    await invoke('open_settings_window');
+  } else {
+    window.open('?topplanMode=settings', 'topplan-settings', 'popup,width=720,height=540');
+  }
+}
+
+export async function requestWorkspaceChange(root: string): Promise<void> {
+  await emitTo('main', 'settings-workspace-requested', root);
+}
+
+export function onWorkspaceChangeRequested(callback: (root: string) => void): Promise<() => void> {
+  return listen<string>('settings-workspace-requested', ({ payload }) => callback(payload));
+}
+
+export function validateWorkspaceDirectory(root: string): Promise<string> {
+  return invoke('validate_workspace_directory', { root });
+}
+
+export async function reportWorkspaceChange(error: string | null): Promise<void> {
+  await emitTo('settings', 'settings-workspace-result', error);
+}
+
+export function onWorkspaceChangeResult(callback: (error: string | null) => void): Promise<() => void> {
+  return listen<string | null>('settings-workspace-result', ({ payload }) => callback(payload));
 }
 
 export function currentWindowLabel(): string {
@@ -338,9 +381,10 @@ export async function deleteQuickNoteAiVersions(
   folderPath: string | null,
   kind: 'polish' | 'summary',
   rangeKey: string,
+  keepName?: string,
 ): Promise<void> {
   requireTauri();
-  await invoke('delete_quick_note_ai_versions', { workspaceRoot, folderPath, kind, rangeKey });
+  await invoke('delete_quick_note_ai_versions', { workspaceRoot, folderPath, kind, rangeKey, keepName });
 }
 
 export async function emitQuickNotesChanged(payload: QuickNotesChangedPayload): Promise<void> {
@@ -411,6 +455,7 @@ export interface AiMessage {
 
 export interface AiGenerateRequest {
   generationId: string;
+  provider: AiProvider;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -418,6 +463,18 @@ export interface AiGenerateRequest {
   maxCompletionTokens?: number;
   temperature?: number;
   thinking?: boolean;
+}
+
+export interface OpenCodeGoModel {
+  id: string;
+  name: string;
+  free: boolean;
+  reasoningEffort: string | null;
+}
+
+export function listOpenCodeGoModels(apiKey: string): Promise<OpenCodeGoModel[]> {
+  requireTauri();
+  return invoke('list_opencode_go_models', { apiKey });
 }
 
 export interface AiUsageRecord {
@@ -493,7 +550,7 @@ export async function onQuickNotesShortcut(callback: () => void): Promise<() => 
   return listen('quick-notes-shortcut', () => callback());
 }
 
-export async function onSettingsChanged(callback: () => void): Promise<() => void> {
+export async function onSettingsChanged(callback: (patch: SettingsPatch) => void): Promise<() => void> {
   requireTauri();
-  return listen('settings-changed', () => callback());
+  return listen<SettingsPatch>('settings-changed', ({ payload }) => callback(payload));
 }

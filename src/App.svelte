@@ -3,7 +3,6 @@
   import {
     Check,
     Clock3,
-    Code2,
     Columns2,
     FilePlus,
     FileText,
@@ -13,7 +12,6 @@
     Minus,
     MousePointerClick,
     NotepadText,
-    PanelLeftClose,
     PanelLeftOpen,
     Pencil,
     Pin,
@@ -21,7 +19,6 @@
     RefreshCw,
     Settings,
     SquareChevronDown,
-    SquarePlus,
     TriangleAlert,
     X,
   } from '@lucide/svelte';
@@ -29,8 +26,7 @@
   import MiniNoteView from './lib/MiniNoteView.svelte';
   import QuickNotesView from './lib/QuickNotesView.svelte';
   import QuickCaptureView from './lib/QuickCaptureView.svelte';
-  import RichMarkdownEditor from './lib/RichMarkdownEditor.svelte';
-  import SettingsPage from './lib/SettingsPage.svelte';
+  import { ArrowLeftRight, Ellipsis, List, Square, SquareCheck, Undo2 } from '@lucide/svelte';
   import { AUTOSAVE_DELAY_MS, DEFAULT_FILE_NAME, DEFAULT_MARKDOWN, DEFAULT_SETTINGS } from './lib/defaults';
   import {
     createDailyMarkdown as buildDailyMarkdown,
@@ -38,14 +34,11 @@
     isOfficialChineseWorkday,
     latestDailyFileBefore,
   } from './lib/dailyFile';
-  import { synchronizeTaskHierarchy, toggleTaskMarkerOnLine } from './lib/markdownView';
   import {
-    configureAutostart,
     configureGlobalHotkey,
     currentWindowLabel,
     broadcastMiniNoteContent,
     broadcastMiniNoteSettings,
-    cleanupStaleDeletedImages,
     closeWindow,
     createMarkdownFile,
     getMiniNoteClickThroughState,
@@ -59,20 +52,24 @@
     onMiniNoteSettingsChanged,
     onOpenFileInMain,
     onSettingsChanged,
+    onWorkspaceChangeRequested,
+    reportWorkspaceChange,
+    validateWorkspaceDirectory,
+    mergeSettings,
+    openSettingsWindow,
     openFileInMain,
     openMiniNotePair,
     openMiniNoteWindow,
     openQuickCaptureWindow,
     readMarkdownFile,
     readLocalImageDataUrl,
-    reconcilePictureAssets,
     renameMarkdownFile,
     savePastedImage,
     saveSettings,
     scanImageReferences,
     selectWorkspaceDir,
     setAlwaysOnTop,
-    setMainSettingsOpen,
+    showWindow,
     unregisterGlobalHotkey,
     setMainSplitOpen,
     setMiniNoteClickThrough,
@@ -84,7 +81,7 @@
     toggleMaximizeWindow,
     writeMarkdownFile,
   } from './lib/tauriClient';
-  import { colorToRgb, normalizeColor } from './lib/colorUtils';
+  import { colorToRgb } from './lib/colorUtils';
   import { TEXT } from './lib/i18n';
   import {
     appendEntry as qnAppendEntry,
@@ -102,7 +99,7 @@
     splitEntries as qnSplitEntries,
     summaryFileName as qnSummaryFileName,
   } from './lib/quickNotes';
-  import type { AppSettings, ImageReference, LanguageMode, PlanFile, ThemeMode } from './types';
+  import type { AppSettings, ImageReference, PlanFile, SettingsPatch, ThemeMode } from './types';
 
   type TransitionMode = 'main' | 'to-mini' | 'mini' | 'to-main';
   type PaneSide = 'left' | 'right';
@@ -122,13 +119,14 @@
   };
 
   type TopPlanTestApi = {
-    setDocument: (markdown: string) => Promise<void>;
+    setDocument: (markdown: string, name?: string) => Promise<void>;
     setSplitDocuments: (leftMarkdown: string, rightMarkdown: string) => Promise<void>;
     getContent: () => string;
     getLeftContent: () => string;
     createDailyMarkdown: (previousMarkdown: string | null, date: string) => string;
     isOfficialChineseWorkday: (date: string) => boolean;
     getMiniNotePaths: () => string[];
+    setMiniNoteAppearance: (patch: Partial<AppSettings['miniNote']>) => void;
     getRichDebugSnapshot: () => unknown;
     quickNotesMock?: QuickNotesTestMock;
     setQuickNotesDocument: (date: string, markdown: string, workspaceRoot?: string) => Promise<void>;
@@ -136,6 +134,7 @@
     getQuickCaptureState: () => unknown;
     setQuickNotesAiFile: (relativePath: string, content: string) => void;
     setAiStreamMock: (chunks: string[], delayMs?: number, thinkingChunks?: string[], doneContent?: string) => void;
+    setCustomMarkdownAiStreamMock: (chunks: string[], delayMs?: number, thinkingChunks?: string[], doneContent?: string) => void;
     setQuickNotesRefreshDelay: (delayMs: number) => void;
     setQuickNotesPolishReadDelay: (delayMs: number) => void;
     getQuickNotesState: () => unknown;
@@ -155,29 +154,6 @@
       polishFileName: (title: string, dayKey: string) => string;
       summaryFileName: (title: string, rangeKeyValue: string) => string;
     };
-  };
-
-  type SourceEditorHandle = {
-    insertText: (text: string) => void;
-    toggleTaskMarkerAtLineStart: () => void;
-    getTopLine: () => number;
-    scrollToLine: (line: number) => boolean;
-    getCursorAnchor: () => CursorAnchor | null;
-    setCursorAnchor: (anchor: CursorAnchor) => boolean;
-  };
-
-  type RichEditorHandle = {
-    insertMarkdown: (text: string) => void;
-    insertTimestamp: (value: string) => void;
-    getSelectedSourceLine: () => number;
-    getTaskToggleTarget: (markdown: string) => { editorLine: number; documentLine: number };
-    getSourceLineAnchor: (line: number) => CursorAnchor;
-    getDebugSnapshot: () => unknown;
-    insertImage: (path: string) => void;
-    getTopLine: () => number;
-    scrollToLine: (line: number) => boolean;
-    getCursorAnchor: () => CursorAnchor | null;
-    setCursorAnchor: (anchor: CursorAnchor) => boolean;
   };
 
   const MINI_TRANSITION_MS = 150;
@@ -200,8 +176,7 @@
   let miniMode = false;
   let miniEditing = false;
   let transitionMode: TransitionMode = 'main';
-  let showSettings = false;
-  let settingsLayoutBusy = false;
+  let openingSettings = false;
   let mainView: 'editor' | 'quickNotes' = 'editor';
   let quickNotesSidebarOpen = false;
   let quickNotesHeaderTitle = '';
@@ -217,7 +192,6 @@
   let titleInput: HTMLInputElement | null = null;
   let lastHotkeyToggleAt = 0;
   let lastZoomWheelAt = 0;
-  let applyingRemoteContent = false;
   let activePane: PaneSide = 'right';
   let miniClickThrough = false;
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -226,17 +200,17 @@
   let lastDailyCheckDate = '';
   let scrollTimer: ReturnType<typeof setTimeout> | null = null;
   let zoomTimer: ReturnType<typeof setTimeout> | null = null;
-  type CursorAnchor = {
-    line: number;
-    yOffset: number;
-  };
-  const CURSOR_ANCHOR_VIEWPORT_TOLERANCE = 24;
-  type NavigationAnchor = { kind: 'cursor'; anchor: CursorAnchor } | { kind: 'top'; line: number };
-  let sourceEditor: SourceEditorHandle | null = null;
-  let richEditor: RichEditorHandle | null = null;
-  let leftSourceEditor: SourceEditorHandle | null = null;
-  let leftRichEditor: RichEditorHandle | null = null;
-  let pendingNavigationAnchor: NavigationAnchor | null = null;
+  let sourceEditor: CodeMirrorEditor | null = null;
+  let leftSourceEditor: CodeMirrorEditor | null = null;
+  let planOutline = false;
+  let planProof = false;
+  let planMore = false;
+  let planMoreButton: HTMLButtonElement;
+  let planReading: 'paper' | 'list' = 'paper';
+  let rightPlanLine = 1;
+  let leftPlanLine = 1;
+  const diskContent = new Map<string, string>();
+  const saveQueue = new Map<string, Promise<boolean>>();
   const ZOOM_STEPS = [0.78, 0.85, 0.9, 0.95, 1, 1.1, 1.2, 1.3, 1.4, 1.5];
   const launchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
   const isMiniWindow = launchParams.get('topplanMode') === 'mini';
@@ -255,20 +229,8 @@
   $: miniSurfaceOpacity = miniClickThrough ? 0.3 : settings.miniNote.opacity;
   $: miniBackgroundRgb = colorToRgb(settings.miniNote.backgroundColor);
 
-  function cloneSettings(next: Partial<AppSettings>): AppSettings {
-    return {
-      ...settings,
-      ...next,
-      window: { ...settings.window, ...(next.window ?? {}) },
-      dailyFile: { ...settings.dailyFile, ...(next.dailyFile ?? {}) },
-      splitView: { ...settings.splitView, ...(next.splitView ?? {}) },
-      miniNote: { ...settings.miniNote, ...(next.miniNote ?? {}) },
-      quickNotes: {
-        ...settings.quickNotes,
-        ...(next.quickNotes ?? {}),
-        ai: { ...settings.quickNotes.ai, ...(next.quickNotes?.ai ?? {}) },
-      },
-    };
+  function cloneSettings(patch: SettingsPatch): AppSettings {
+    return mergeSettings(settings, patch);
   }
 
   function applyTheme(theme: ThemeMode): void {
@@ -309,6 +271,9 @@
 
   let registeredQuickNotesHotkey = '';
   let quickNotesView: QuickNotesView | null = null;
+  let notesVisited = false;
+  let notesFixtureVersion = 0;
+  $: if (mainView === 'quickNotes') notesVisited = true;
 
   async function ensureQuickNotesHotkey(hotkey: string): Promise<void> {
     if (hotkey === registeredQuickNotesHotkey || !isTauriRuntime) {
@@ -330,11 +295,11 @@
     registeredQuickNotesHotkey = hotkey;
   }
 
-  async function persistSettings(next = settings): Promise<void> {
-    settings = next;
+  async function persistSettings(patch: SettingsPatch): Promise<void> {
+    settings = cloneSettings(patch);
     applyTheme(settings.theme);
     if (isTauriRuntime) {
-      await saveSettings(settings);
+      await saveSettings(patch);
       if (!isQuickCaptureWindow) {
         void ensureQuickNotesHotkey(settings.quickNotes.hotkey);
       }
@@ -361,62 +326,47 @@
     }, AUTOSAVE_DELAY_MS);
   }
 
-  async function flushSave(): Promise<boolean> {
-    if (!settings.activeFilePath || !dirty) {
-      return true;
-    }
-    if (!isTauriRuntime) {
-      dirty = false;
-      return true;
-    }
-    if (saveTimer) {
-      clearTimeout(saveTimer);
-      saveTimer = null;
-    }
-    saving = true;
-    try {
-      await writeMarkdownFile(settings.activeFilePath, content);
-      await reconcilePictureAssets(settings.activeFilePath, content);
-      dirty = false;
-      await refreshFiles();
-      await refreshImages();
-      return true;
-    } catch (error) {
-      setError(error);
-      return false;
-    } finally {
-      saving = false;
-    }
+  async function readPlan(path: string): Promise<string> {
+    const markdown = await readMarkdownFile(path);
+    diskContent.set(path, markdown);
+    return markdown;
   }
 
-  async function flushLeftSave(): Promise<boolean> {
-    const path = settings.splitView.leftFilePath;
-    if (!path || !leftDirty) {
+  async function flushPane(left: boolean): Promise<boolean> {
+    const path = left ? settings.splitView.leftFilePath : settings.activeFilePath;
+    if (!path || !(left ? leftDirty : dirty)) return true;
+    const pending = saveQueue.get(path);
+    if (pending) return (await pending) && flushPane(left);
+    const timer = left ? leftSaveTimer : saveTimer;
+    if (timer) clearTimeout(timer);
+    if (left) leftSaveTimer = null;
+    else saveTimer = null;
+    const snapshot = left ? leftContent : content;
+    if (left) leftSaving = true;
+    else saving = true;
+    const write = (async () => {
+      if (isTauriRuntime) {
+        await writeMarkdownFile(path, snapshot, diskContent.get(path));
+        diskContent.set(path, snapshot);
+        void broadcastMiniNoteContent(path, snapshot).catch(setError);
+      }
+      if (left && settings.splitView.leftFilePath === path && leftContent === snapshot) leftDirty = false;
+      if (!left && settings.activeFilePath === path && content === snapshot) dirty = false;
       return true;
-    }
-    if (!isTauriRuntime) {
-      leftDirty = false;
-      return true;
-    }
-    if (leftSaveTimer) {
-      clearTimeout(leftSaveTimer);
-      leftSaveTimer = null;
-    }
-    leftSaving = true;
-    try {
-      await writeMarkdownFile(path, leftContent);
-      await reconcilePictureAssets(path, leftContent);
-      leftDirty = false;
-      await refreshFiles();
-      await refreshImages();
-      return true;
-    } catch (error) {
+    })().catch(error => {
       setError(error);
       return false;
-    } finally {
-      leftSaving = false;
-    }
+    }).finally(() => {
+      saveQueue.delete(path);
+      if (left) leftSaving = false;
+      else saving = false;
+    });
+    saveQueue.set(path, write);
+    return (await write) && (!(left ? leftDirty : dirty) || flushPane(left));
   }
+
+  function flushSave(): Promise<boolean> { return flushPane(false); }
+  function flushLeftSave(): Promise<boolean> { return flushPane(true); }
 
   async function flushAllSaves(): Promise<boolean> {
     const results = await Promise.all([flushSave(), flushLeftSave()]);
@@ -497,34 +447,39 @@
     return (await createMarkdownFile(root, DEFAULT_FILE_NAME, DEFAULT_MARKDOWN)).path;
   }
 
-  async function openWorkspace(root: string): Promise<void> {
+  async function openWorkspace(root: string): Promise<boolean> {
     loading = true;
     errorMessage = '';
     try {
-      await cleanupStaleDeletedImages(root, 24);
       const activePath = await ensureActiveFile(root);
-      const nextContent = await readMarkdownFile(activePath);
+      const nextContent = await readPlan(activePath);
       const currentFiles = await listMarkdownFiles(root, activePath);
       const configuredLeftPath = settings.splitView.leftFilePath;
       const leftPath =
         configuredLeftPath && configuredLeftPath !== activePath && currentFiles.some((file) => file.path === configuredLeftPath)
           ? configuredLeftPath
           : null;
-      const nextLeftContent = leftPath ? await readMarkdownFile(leftPath) : '';
-      settings = cloneSettings({ workspaceRoot: root, activeFilePath: activePath, splitView: { leftFilePath: leftPath } });
+      const nextLeftContent = leftPath ? await readPlan(leftPath) : '';
+      const workspace = { workspaceRoot: root, activeFilePath: activePath, splitView: { leftFilePath: leftPath } };
+      if (isTauriRuntime) await saveSettings(workspace);
+      settings = cloneSettings(workspace);
+      files = currentFiles;
       content = nextContent;
       leftContent = nextLeftContent;
+      images = [];
       dirty = false;
       leftDirty = false;
       activePane = 'right';
-      await refreshFiles();
-      await refreshImages();
-      await persistSettings(settings);
+      await refreshImages().catch(setError);
       if (leftPath) {
         await ensureSplitWindowSize();
+      } else if (configuredLeftPath && isTauriRuntime) {
+        await setMainSplitOpen(false).catch(setError);
       }
+      return true;
     } catch (error) {
       setError(error);
+      return false;
     } finally {
       loading = false;
     }
@@ -544,44 +499,15 @@
     }
   }
 
-  async function chooseQuickNotesFolder(): Promise<void> {
+  async function openSettings(): Promise<void> {
+    if (openingSettings) return;
+    openingSettings = true;
     try {
-      const selected = await selectWorkspaceDir();
-      if (selected) {
-        await persistSettings(cloneSettings({ quickNotes: { ...settings.quickNotes, folderPath: selected } }));
-      }
+      await openSettingsWindow();
     } catch (error) {
-      setError(error);
-    }
-  }
-
-  function openSettings(): void {
-    void setSettingsOpen(!showSettings);
-  }
-
-  async function setSettingsOpen(open: boolean): Promise<void> {
-    if (settingsLayoutBusy || showSettings === open) {
-      return;
-    }
-    settingsLayoutBusy = true;
-    const previous = showSettings;
-    try {
-      // Hide before shrinking and reveal only after the native frame has
-      // expanded, so the editor never renders in the wrong width.
-      if (!open) {
-        showSettings = false;
-        await tick();
-      }
-      if (isTauriRuntime && !isMiniWindow && !isMiniControlWindow) {
-        await setMainSettingsOpen(open);
-      }
-      showSettings = open;
-      await tick();
-    } catch (error) {
-      showSettings = previous;
       setError(error);
     } finally {
-      settingsLayoutBusy = false;
+      openingSettings = false;
     }
   }
 
@@ -605,8 +531,8 @@
       return;
     }
     try {
-      const nextContent = await readMarkdownFile(path);
-      const settingsSave = persistSettings(cloneSettings({ activeFilePath: path }));
+      const nextContent = await readPlan(path);
+      const settingsSave = persistSettings({ activeFilePath: path });
       content = nextContent;
       dirty = false;
       activePane = 'right';
@@ -622,15 +548,14 @@
     if (path === settings.splitView.leftFilePath) {
       await closeSplitPane('right');
       sidebarOpen = false;
-      await setSettingsOpen(false);
       return;
     }
     if (!(await flushSave())) {
       return;
     }
     try {
-      const nextContent = await readMarkdownFile(path);
-      const settingsSave = persistSettings(cloneSettings({ activeFilePath: path }));
+      const nextContent = await readPlan(path);
+      const settingsSave = persistSettings({ activeFilePath: path });
       content = nextContent;
       dirty = false;
       activePane = 'right';
@@ -638,7 +563,6 @@
       await refreshFiles();
       await refreshImages();
       sidebarOpen = false;
-      await setSettingsOpen(false);
     } catch (error) {
       setError(error);
     }
@@ -657,11 +581,11 @@
       return;
     }
     try {
-      const nextLeftContent = await readMarkdownFile(path);
+      const nextLeftContent = await readPlan(path);
       leftContent = nextLeftContent;
       leftDirty = false;
       activePane = 'left';
-      await persistSettings(cloneSettings({ splitView: { leftFilePath: path } }));
+      await persistSettings({ splitView: { leftFilePath: path } });
       await ensureSplitWindowSize();
       await refreshFiles();
     } catch (error) {
@@ -681,7 +605,7 @@
       leftContent = '';
       leftDirty = false;
       activePane = 'right';
-      await persistSettings(cloneSettings({ splitView: { leftFilePath: null } }));
+      await persistSettings({ splitView: { leftFilePath: null } });
       await releaseSplitWindowSize();
       await refreshFiles();
       return;
@@ -695,7 +619,7 @@
     leftContent = '';
     leftDirty = false;
     activePane = 'right';
-    await persistSettings(cloneSettings({ activeFilePath: leftPath, splitView: { leftFilePath: null } }));
+    await persistSettings({ activeFilePath: leftPath, splitView: { leftFilePath: null } });
     await releaseSplitWindowSize();
     await refreshFiles();
     await refreshImages();
@@ -737,8 +661,8 @@
     try {
       const created = await createMarkdownFile(settings.workspaceRoot, name, DEFAULT_MARKDOWN);
       newFileName = '';
-      const nextContent = await readMarkdownFile(created.path);
-      const settingsSave = persistSettings(cloneSettings({ activeFilePath: created.path }));
+      const nextContent = await readPlan(created.path);
+      const settingsSave = persistSettings({ activeFilePath: created.path });
       content = nextContent;
       dirty = false;
       await settingsSave;
@@ -795,7 +719,9 @@
         return;
       }
       const renamed = await renameMarkdownFile(activeFile.path, nextName);
-      await persistSettings(cloneSettings({ activeFilePath: renamed.path }));
+      diskContent.set(renamed.path, content);
+      diskContent.delete(activeFile.path);
+      await persistSettings({ activeFilePath: renamed.path });
       await refreshFiles();
       await refreshImages();
       cancelTitleRename();
@@ -819,67 +745,17 @@
     }
   }
 
-  async function setTheme(theme: ThemeMode): Promise<void> {
-    await persistSettings(cloneSettings({ theme }));
-  }
-
-  async function setLanguage(language: LanguageMode): Promise<void> {
-    await persistSettings(cloneSettings({ language }));
-  }
-
-  async function setMiniOpacity(value: string): Promise<void> {
-    const parsed = Number(value);
-    const opacity = Math.min(1, Math.max(0.35, Number.isFinite(parsed) ? parsed / 100 : 1));
-    const miniNote = { ...settings.miniNote, opacity };
-    const nextSettings = cloneSettings({ miniNote });
-    settings = nextSettings;
-    applyTheme(settings.theme);
-    if (isTauriRuntime) {
-      void saveSettings(nextSettings).catch(setError);
-    }
-    if (isTauriRuntime && !isMiniWindow) {
-      await broadcastMiniNoteSettings(miniNote);
-    }
-  }
-
-  async function setMiniBackgroundColor(color: string): Promise<void> {
-    const miniNote = { ...settings.miniNote, backgroundColor: normalizeColor(color) };
-    const nextSettings = cloneSettings({ miniNote });
-    settings = nextSettings;
-    applyTheme(settings.theme);
-    if (isTauriRuntime) {
-      void saveSettings(nextSettings).catch(setError);
-    }
-    if (isTauriRuntime && !isMiniWindow) {
-      await broadcastMiniNoteSettings(miniNote);
-    }
-  }
-
-  async function toggleDailyFile(): Promise<void> {
-    if (!(await flushAllSaves())) {
-      return;
-    }
-    lastDailyCheckDate = '';
-    await persistSettings(cloneSettings({ dailyFile: { ...settings.dailyFile, enabled: !settings.dailyFile.enabled } }));
-    if (settings.workspaceRoot) {
-      await openWorkspace(settings.workspaceRoot);
-    }
-  }
-
   async function toggleTopmost(): Promise<void> {
     const next = !settings.window.alwaysOnTop;
     try {
       await setAlwaysOnTop(next);
-      await persistSettings(cloneSettings({ window: { ...settings.window, alwaysOnTop: next } }));
+      await persistSettings({ window: { alwaysOnTop: next } });
     } catch (error) {
       setError(error);
     }
   }
 
   async function enterMiniMode(): Promise<void> {
-    if (showSettings) {
-      await setSettingsOpen(false);
-    }
     if (isTauriRuntime) {
       const paths = currentMiniNotePaths();
       if (paths.length === 0) {
@@ -1022,84 +898,26 @@
     transitionMode = 'main';
   }
 
-  async function toggleAutostart(): Promise<void> {
-    try {
-      const enabled = await configureAutostart(!settings.autoStart);
-      await persistSettings(cloneSettings({ autoStart: enabled }));
-    } catch (error) {
-      setError(error);
-    }
-  }
-
-  function updateContent(next: string): void {
-    const normalized = synchronizeTaskHierarchy(content, next);
+  function updateContent(normalized: string): void {
     content = normalized;
     scheduleSave();
-    if (!applyingRemoteContent && isTauriRuntime && settings.activeFilePath) {
-      void broadcastMiniNoteContent(settings.activeFilePath, normalized);
-    }
     if (settings.splitView.leftFilePath === settings.activeFilePath) {
       leftContent = normalized;
     }
   }
 
-  function updateLeftContent(next: string): void {
-    const normalized = synchronizeTaskHierarchy(leftContent, next);
+  function updateLeftContent(normalized: string): void {
     leftContent = normalized;
     scheduleLeftSave();
-    if (!applyingRemoteContent && isTauriRuntime && settings.splitView.leftFilePath) {
-      void broadcastMiniNoteContent(settings.splitView.leftFilePath, normalized);
-    }
+
   }
 
-  function activeSourceEditor(): SourceEditorHandle | null {
+  function activeSourceEditor(): CodeMirrorEditor | null {
     return activePane === 'left' && splitOpen ? leftSourceEditor : sourceEditor;
   }
 
-  function activeRichEditor(): RichEditorHandle | null {
-    return activePane === 'left' && splitOpen ? leftRichEditor : richEditor;
-  }
-
-  function activePaneContent(): string {
-    return activePane === 'left' && splitOpen ? leftContent : content;
-  }
-
-  function updateActivePaneContent(next: string): void {
-    if (activePane === 'left' && splitOpen) {
-      updateLeftContent(next);
-    } else {
-      updateContent(next);
-    }
-  }
-
-  function insertMarkdown(markdown: string): void {
-    const text = `\n\n${markdown}\n`;
-    const source = activeSourceEditor();
-    const rich = activeRichEditor();
-    if (sourceMode && source) {
-      source.insertText(text);
-    } else if (rich) {
-      rich.insertMarkdown(markdown);
-    } else {
-      updateActivePaneContent(`${activePaneContent().trimEnd()}${text}`);
-    }
-  }
-
-  async function insertTaskCheckbox(): Promise<void> {
-    const source = activeSourceEditor();
-    const rich = activeRichEditor();
-    const paneContent = activePaneContent();
-    if (sourceMode && source) {
-      source.toggleTaskMarkerAtLineStart();
-    } else if (rich) {
-      const target = rich.getTaskToggleTarget(paneContent);
-      pendingNavigationAnchor = { kind: 'cursor', anchor: rich.getSourceLineAnchor(target.editorLine) };
-      updateActivePaneContent(toggleTaskMarkerOnLine(paneContent, target.documentLine, { preserveEmptyParagraph: true }));
-      await tick();
-      restorePendingNavigation();
-    } else {
-      updateActivePaneContent(toggleTaskMarkerOnLine(paneContent, 1));
-    }
+  function insertTaskCheckbox(): void {
+    activeSourceEditor()?.toggleTaskMarkerAtLineStart();
   }
 
   function currentTimestampLabel(): string {
@@ -1111,17 +929,7 @@
   function insertCurrentTime(): void {
     const timestamp = currentTimestampLabel();
     const markdown = `<span data-topplan-time="${timestamp}">${timestamp}</span>`;
-    const source = activeSourceEditor();
-    const rich = activeRichEditor();
-    const paneContent = activePaneContent();
-    if (sourceMode && source) {
-      source.insertText(` ${markdown} `);
-    } else if (rich) {
-      rich.insertTimestamp(timestamp);
-    } else {
-      const separator = paneContent && !paneContent.endsWith('\n') && !paneContent.endsWith(' ') ? ' ' : '';
-      updateActivePaneContent(`${paneContent}${separator}${markdown} `);
-    }
+    activeSourceEditor()?.insertText(' ' + markdown + ' ');
   }
 
   function extensionFromMime(type: string): string {
@@ -1131,99 +939,46 @@
     return 'png';
   }
 
-  async function handlePaste(event: ClipboardEvent): Promise<boolean> {
-    const activePath = activePane === 'left' && splitOpen ? settings.splitView.leftFilePath : settings.activeFilePath;
-    if (event.defaultPrevented || !activePath || !event.clipboardData) {
-      return false;
-    }
-    const imageItem = Array.from(event.clipboardData.items).find((item) => item.type.startsWith('image/'));
-    if (!imageItem) {
-      return false;
-    }
-
+  async function handlePaste(event: ClipboardEvent): Promise<void> {
+    if (event.defaultPrevented || !(event.target instanceof Element)) return;
+    const target = event.target.closest('.plan-editor');
+    if (!target) return;
+    const left = Boolean(target.closest('.left-pane'));
+    const editor = left ? leftSourceEditor : sourceEditor;
+    const path = left ? settings.splitView.leftFilePath : settings.activeFilePath;
+    const file = Array.from(event.clipboardData?.items ?? []).find(item => item.type.startsWith('image/'))?.getAsFile();
+    if (!file || !path || !editor) return;
     event.preventDefault();
     try {
-      const file = imageItem.getAsFile();
-      if (!file) {
-        return false;
-      }
-      const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
-      const relativePath = await savePastedImage(activePath, bytes, extensionFromMime(file.type));
-      const source = activeSourceEditor();
-      const rich = activeRichEditor();
-      if (sourceMode && source) {
-        source.insertText(`\n\n![](${relativePath})\n`);
-      } else if (rich) {
-        rich.insertImage(relativePath);
-      } else {
-        insertMarkdown(`![](${relativePath})`);
-      }
-      await tick();
-      if (activePane === 'left' && splitOpen) {
-        if (!(await flushLeftSave())) {
-          return true;
-        }
-      } else {
-        if (!(await flushSave())) {
-          return true;
-        }
-      }
-      await refreshImages();
-      return true;
+      await editor.insertImage(async () => savePastedImage(path, Array.from(new Uint8Array(await file.arrayBuffer())), extensionFromMime(file.type)));
+      if (await (left ? flushLeftSave() : flushSave())) await refreshImages();
     } catch (error) {
       setError(error);
     }
-    return true;
   }
 
-  function currentNavigationAnchor(): NavigationAnchor {
-    const source = activeSourceEditor();
-    const rich = activeRichEditor();
-    if (sourceMode) {
-      const cursor = source?.getCursorAnchor();
-      return cursor && cursor.yOffset >= -CURSOR_ANCHOR_VIEWPORT_TOLERANCE && cursor.yOffset <= window.innerHeight
-        ? { kind: 'cursor', anchor: cursor }
-        : { kind: 'top', line: source?.getTopLine() ?? 1 };
-    }
-    const cursor = rich?.getCursorAnchor();
-    return cursor && cursor.yOffset >= -CURSOR_ANCHOR_VIEWPORT_TOLERANCE && cursor.yOffset <= window.innerHeight
-      ? { kind: 'cursor', anchor: cursor }
-      : { kind: 'top', line: rich?.getTopLine() ?? 1 };
-  }
-
-  function restoreNavigationAnchor(anchor: NavigationAnchor): boolean {
-    const source = activeSourceEditor();
-    const rich = activeRichEditor();
-    try {
-      return (
-        anchor.kind === 'cursor'
-          ? sourceMode
-            ? (source?.setCursorAnchor(anchor.anchor) ?? false)
-            : (rich?.setCursorAnchor(anchor.anchor) ?? false)
-          : sourceMode
-            ? (source?.scrollToLine(anchor.line) ?? false)
-            : (rich?.scrollToLine(anchor.line) ?? false)
-      );
-    } catch (error) {
-      return false;
-    }
-  }
-
-  function restorePendingNavigation(): void {
-    if (!pendingNavigationAnchor) {
-      return;
-    }
-    if (restoreNavigationAnchor(pendingNavigationAnchor)) {
-      pendingNavigationAnchor = null;
-    }
-  }
-
-  async function toggleSourceMode(): Promise<void> {
-    const anchor = currentNavigationAnchor();
-    pendingNavigationAnchor = anchor;
-    sourceMode = !sourceMode;
+  async function setSourceMode(next: boolean): Promise<void> {
+    sourceMode = next;
     await tick();
-    restorePendingNavigation();
+    activeSourceEditor()?.focus();
+  }
+
+  async function switchMainView(): Promise<void> {
+    mainView = mainView === 'editor' ? 'quickNotes' : 'editor';
+    planMore = false;
+    sidebarOpen = false;
+    await tick();
+    if (mainView === 'editor') activeSourceEditor()?.focus();
+  }
+
+  function toggleMore(): void {
+    planMore = !planMore;
+    if (planMore) void tick().then(() => document.querySelector<HTMLButtonElement>('.plan-more button[aria-pressed="true"]')?.focus());
+  }
+
+  function closeMore(restoreFocus = false): void {
+    planMore = false;
+    if (restoreFocus) planMoreButton?.focus();
   }
 
   async function handleTitlePointerDown(event: PointerEvent): Promise<void> {
@@ -1256,14 +1011,12 @@
     if (!target) {
       return;
     }
-    if (target.closest('.file-sidebar, .qn-sidebar, .settings-popover, .sidebar-toggle, .qn-sidebar-toggle, .qn-range-label, .qn-today-button, .settings-toggle, .app-menu-toggle, .settings-page')) {
+    if (planMore && !target.closest('.plan-more, .plan-more-trigger')) closeMore();
+    if (target.closest('.file-sidebar, .qn-sidebar, .sidebar-toggle, .qn-sidebar-toggle, .qn-range-label, .qn-today-button, .settings-toggle, .app-menu-toggle')) {
       return;
     }
     if (sidebarOpen) {
       sidebarOpen = false;
-    }
-    if (showSettings) {
-      void setSettingsOpen(false);
     }
   }
 
@@ -1312,16 +1065,14 @@
     if (path !== settings.activeFilePath && path !== settings.splitView.leftFilePath) {
       return;
     }
-    applyingRemoteContent = true;
-    if (path === settings.activeFilePath && nextContent !== content) {
+    if (path === settings.activeFilePath && !dirty && !saving) {
       content = nextContent;
-      dirty = false;
+      diskContent.set(path, nextContent);
     }
-    if (path === settings.splitView.leftFilePath && nextContent !== leftContent) {
+    if (path === settings.splitView.leftFilePath && !leftDirty && !leftSaving) {
       leftContent = nextContent;
-      leftDirty = false;
+      diskContent.set(path, nextContent);
     }
-    applyingRemoteContent = false;
   }
 
   async function ensureCurrentDailyDocument(): Promise<void> {
@@ -1347,10 +1098,10 @@
         await refreshFiles();
         return;
       }
-      content = await readMarkdownFile(dailyPath);
+      content = await readPlan(dailyPath);
       dirty = false;
       activePane = 'right';
-      await persistSettings(cloneSettings({ activeFilePath: dailyPath }));
+      await persistSettings({ activeFilePath: dailyPath });
       await refreshFiles();
       await refreshImages();
     } catch (error) {
@@ -1384,11 +1135,10 @@
           throw new Error('Mini note file path is missing.');
         }
         settings = cloneSettings({ activeFilePath: launchedMiniFilePath });
-        content = await readMarkdownFile(launchedMiniFilePath);
+        content = await readPlan(launchedMiniFilePath);
         dirty = false;
         sourceMode = false;
         sidebarOpen = false;
-        showSettings = false;
         miniMode = true;
         transitionMode = 'mini';
         await setAlwaysOnTop(true);
@@ -1396,8 +1146,8 @@
         await setWindowSizeLimits(210, 180, 390, 560);
         return;
       }
-      await setAlwaysOnTop(settings.window.alwaysOnTop);
-      await configureGlobalHotkey(settings.hotkey, (event) => {
+      await setAlwaysOnTop(settings.window.alwaysOnTop).catch(setError);
+      void configureGlobalHotkey(settings.hotkey, (event) => {
         if (event.state !== 'Pressed') {
           return;
         }
@@ -1407,9 +1157,10 @@
         }
         lastHotkeyToggleAt = now;
         void toggleAppWindows();
-      });
-      await ensureQuickNotesHotkey(settings.quickNotes.hotkey);
+      }).catch(setError);
+      void ensureQuickNotesHotkey(settings.quickNotes.hotkey).catch(setError);
       if (settings.workspaceRoot) {
+        mainView = settings.startupView === 'quickNotes' ? 'quickNotes' : 'editor';
         await openWorkspace(settings.workspaceRoot);
       }
       if (settings.dailyFile.enabled) {
@@ -1419,6 +1170,10 @@
       setError(error);
     } finally {
       loading = false;
+      if (!isMiniWindow && !isMiniControlWindow && !isQuickCaptureWindow) {
+        await tick();
+        await showWindow().catch(setError);
+      }
     }
   }
 
@@ -1430,10 +1185,13 @@
     if (import.meta.env.DEV) {
       const testWindow = window as Window & { __TOPPLAN_TEST__?: TopPlanTestApi };
       testWindow.__TOPPLAN_TEST__ = {
-        async setDocument(markdown: string) {
-          const path = '__topplan_test__/test.md';
+        setMiniNoteAppearance(patch) {
+          settings = cloneSettings({ miniNote: patch });
+        },
+        async setDocument(markdown: string, name = 'test.md') {
+          const path = '__topplan_test__/' + name;
           settings = cloneSettings({ workspaceRoot: '__topplan_test__', activeFilePath: path, splitView: { leftFilePath: null } });
-          files = [{ name: 'test.md', path, modifiedAt: new Date(0).toISOString(), size: markdown.length, isActive: true }];
+          files = [{ name, path, modifiedAt: new Date(0).toISOString(), size: markdown.length, isActive: true }];
           images = [];
           content = markdown;
           leftContent = '';
@@ -1484,7 +1242,7 @@
           return currentMiniNotePaths();
         },
         getRichDebugSnapshot() {
-          return richEditor?.getDebugSnapshot() ?? null;
+          return sourceEditor?.getDebugSnapshot() ?? null;
         },
         quickNotesMock: undefined,
         async setQuickNotesDocument(date: string, markdown: string, testWorkspaceRoot = '__topplan_test__') {
@@ -1517,8 +1275,7 @@
           files = [];
           images = [];
           desktopPreview = false;
-          mainView = 'editor';
-          await tick();
+          notesFixtureVersion += 1;
           mainView = 'quickNotes';
           await tick();
         },
@@ -1571,6 +1328,17 @@
             mock.aiDoneContent = doneContent;
           }
         },
+        setCustomMarkdownAiStreamMock(chunks: string[], delayMs?: number, thinkingChunks: string[] = [], doneContent?: string) {
+          const quickNotes = settings.quickNotes;
+          settings = {
+            ...settings,
+            quickNotes: {
+              ...quickNotes,
+              ai: { ...quickNotes.ai, polishPrompt: '输出简短的 Markdown 整理。', summaryPrompt: '输出简短的 Markdown 总结。' },
+            },
+          };
+          testWindow.__TOPPLAN_TEST__?.setAiStreamMock(chunks, delayMs, thinkingChunks, doneContent);
+        },
         setQuickNotesRefreshDelay(delayMs: number) {
           const mock = testWindow.__TOPPLAN_TEST__?.quickNotesMock;
           if (mock) {
@@ -1609,24 +1377,32 @@
     }
 
     void loadApp();
-    let unlistenSettings: (() => void) | null = null;
+    let unlistenSettings: (() => void) | undefined;
+    let unlistenWorkspaceRequest: (() => void) | undefined;
     if (isTauriRuntime && !isMiniWindow && !isMiniControlWindow && !isQuickCaptureWindow) {
-      void (async () => {
-        unlistenSettings = await onSettingsChanged(async () => {
-        try {
-          const next = await getSettings();
-          const rootChanged = next.workspaceRoot !== settings.workspaceRoot;
-          settings = next;
-          applyTheme(next.theme);
-          void ensureQuickNotesHotkey(next.quickNotes.hotkey);
-          if (rootChanged && next.workspaceRoot) {
-            await openWorkspace(next.workspaceRoot);
-          }
-        } catch (error) {
-          setError(error);
+      void onSettingsChanged(async patch => {
+        const dailyChanged = patch.dailyFile?.enabled !== undefined && patch.dailyFile.enabled !== settings.dailyFile.enabled;
+        settings = cloneSettings(patch);
+        applyTheme(settings.theme);
+        if (patch.quickNotes?.hotkey !== undefined) void ensureQuickNotesHotkey(settings.quickNotes.hotkey).catch(setError);
+        if (patch.window?.alwaysOnTop !== undefined) void setAlwaysOnTop(patch.window.alwaysOnTop).catch(setError);
+        if (dailyChanged && settings.workspaceRoot && await flushAllSaves()) {
+          lastDailyCheckDate = '';
+          await openWorkspace(settings.workspaceRoot);
         }
-      });
-      })();
+      }).then(unlisten => { unlistenSettings = unlisten; }).catch(setError);
+      void onWorkspaceChangeRequested(async root => {
+        let result: string | null = null;
+        try {
+          const directory = await validateWorkspaceDirectory(root);
+          if (!(await flushAllSaves()) || !(await openWorkspace(directory))) {
+            result = errorMessage || text.workspaceChangeFailed;
+          }
+        } catch (reason) {
+          result = reason instanceof Error ? reason.message : String(reason);
+        }
+        await reportWorkspaceChange(result).catch(setError);
+      }).then(unlisten => { unlistenWorkspaceRequest = unlisten; }).catch(setError);
     }
     let unlistenOpenFile: (() => void) | null = null;
     let unlistenMiniSettings: (() => void) | null = null;
@@ -1674,7 +1450,11 @@
       handleWheel(event);
     };
     window.addEventListener('beforeunload', beforeUnload);
-    window.addEventListener('paste', pasteListener);
+    const escapeMore = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && planMore) closeMore(true);
+    };
+    window.addEventListener('keydown', escapeMore);
+    window.addEventListener('paste', pasteListener, true);
     window.addEventListener('wheel', wheelListener, { capture: true, passive: false });
     if (isTauriRuntime && !isMiniWindow && !isMiniControlWindow && !isQuickCaptureWindow) {
       dailyTimer = setInterval(() => {
@@ -1690,9 +1470,11 @@
         delete testWindow.__TOPPLAN_TEST__;
       }
       window.removeEventListener('beforeunload', beforeUnload);
-      window.removeEventListener('paste', pasteListener);
+      window.removeEventListener('keydown', escapeMore);
+      window.removeEventListener('paste', pasteListener, true);
       window.removeEventListener('wheel', wheelListener, { capture: true });
       unlistenSettings?.();
+      unlistenWorkspaceRequest?.();
       unlistenOpenFile?.();
       unlistenMiniSettings?.();
       unlistenMiniContent?.();
@@ -1790,15 +1572,16 @@
       <MiniNoteView value={content} editable={miniEditing} onChange={updateContent} />
     </div>
   {:else}
-  <div class:settings-open={showSettings} class="app-content">
-    <div class="primary-surface">
+  <div class="app-content">
+    <div class="primary-surface" class:notes-active={mainView === 'quickNotes'}>
   <header class="titlebar" role="toolbar" aria-label="TopPlan window controls" tabindex="-1" data-tauri-drag-region onpointerdown={handleTitlePointerDown}>
     <div class="identity" data-tauri-drag-region>
       <button
         class:active={mainView === 'quickNotes' ? quickNotesSidebarOpen : sidebarOpen}
         class="mark app-menu-toggle"
-        title={mainView === 'quickNotes' ? (quickNotesSidebarOpen ? text.hideQuickNotesSidebar : text.showQuickNotesSidebar) : (sidebarOpen ? text.hideSidebar : text.showSidebar)}
-        aria-label={mainView === 'quickNotes' ? (quickNotesSidebarOpen ? text.hideQuickNotesSidebar : text.showQuickNotesSidebar) : (sidebarOpen ? text.hideSidebar : text.showSidebar)}
+        title={mainView === 'quickNotes' ? text.openDateIndex : text.openFileList}
+        aria-label={mainView === 'quickNotes' ? text.openDateIndex : text.openFileList}
+        aria-expanded={mainView === 'quickNotes' ? quickNotesSidebarOpen : sidebarOpen}
         onclick={toggleSidebarFromHeader}
       >
         <img src="/topplan-icon-title.png" alt="" />
@@ -1824,34 +1607,14 @@
       </div>
     </div>
 
-    <div class="view-switch" role="tablist" aria-label="TopPlan views">
-      <button
-        role="tab"
-        class:active={mainView === 'editor'}
-        aria-selected={mainView === 'editor'}
-        title={text.editorView}
-        onclick={() => (mainView = 'editor')}
-      >{text.editorView}</button>
-      <span class="view-sep" aria-hidden="true">|</span>
-      <button
-        role="tab"
-        class:active={mainView === 'quickNotes'}
-        aria-selected={mainView === 'quickNotes'}
-        title={text.quickNotesView}
-        onclick={() => (mainView = 'quickNotes')}
-      >{text.quickNotesView}</button>
-    </div>
-
     <div class="window-actions">
       <button class="icon-button" title={text.enterMiniMode} onclick={enterMiniMode}>
         <NotepadText size={14} />
       </button>
       <button
-        class:active={showSettings}
         class="icon-button settings-toggle"
         title={text.settings}
         aria-label={text.settings}
-        aria-pressed={showSettings}
         onclick={openSettings}
       >
         <Settings size={14} />
@@ -1863,11 +1626,15 @@
           <PinOff size={14} />
         {/if}
       </button>
+      <button class="plan-workspace-switch" onclick={switchMainView}>
+        <span>{mainView === 'editor' ? text.goQuickNotes : text.goPlan}</span><ArrowLeftRight size={12} aria-hidden="true" />
+      </button>
+      <span class="titlebar-divider" aria-hidden="true"></span>
       <button class="icon-button" title={text.minimizeWindow} onclick={minimizeWindow}>
         <Minus size={14} />
       </button>
       <button class="icon-button" title={text.maximizeWindow} aria-label={text.maximizeWindow} onclick={toggleMaximizeWindow}>
-        <Maximize2 size={14} />
+        <Square size={14} />
       </button>
       <button class="icon-button" title={text.hideWindow} onclick={hideWindow}>
         <SquareChevronDown size={14} />
@@ -1897,7 +1664,10 @@
             {text.selectFolder}
           </button>
         </section>
-      {:else if mainView === 'quickNotes'}
+      {:else}
+        {#if notesVisited}
+        {#key notesFixtureVersion}
+        <div class="main-module" hidden={mainView !== 'quickNotes'}>
         <QuickNotesView
           bind:this={quickNotesView}
           bind:sidebarOpen={quickNotesSidebarOpen}
@@ -1905,9 +1675,12 @@
           workspaceRoot={settings.workspaceRoot}
           {settings}
           {text}
-          onOpenSettings={() => void setSettingsOpen(true)}
+          onOpenSettings={openSettings}
         />
-      {:else}
+        </div>
+        {/key}
+        {/if}
+        <div class="main-module" hidden={mainView !== 'editor'}>
         <section class:sidebar-open={sidebarOpen} class:split-open={splitOpen} class="workspace-main">
       {#if sidebarOpen}
         <aside class="file-sidebar">
@@ -1959,102 +1732,65 @@
             <button class="pane-close-button" title={text.closeSplitView} onclick={() => closeSplitPane('left')}>
               <X size={12} />
             </button>
-            {#if sourceMode}
-              <CodeMirrorEditor
-                bind:this={leftSourceEditor}
-                value={leftContent}
-                activeFilePath={settings.splitView.leftFilePath}
-                {zoom}
-                onChange={updateLeftContent}
-                onReady={restorePendingNavigation}
-              />
-            {:else}
-              <RichMarkdownEditor
-                bind:this={leftRichEditor}
-                value={leftContent}
-                {images}
-                activeFilePath={settings.splitView.leftFilePath}
-                {zoom}
-                onChange={updateLeftContent}
-                onPasteImage={handlePaste}
-                onReady={restorePendingNavigation}
-              />
-            {/if}
+            <CodeMirrorEditor bind:this={leftSourceEditor} value={leftContent}
+              activeFilePath={settings.splitView.leftFilePath} {sourceMode} {zoom} {images} {text}
+              reading={planReading} outline={planOutline && activePane === 'left'} proof={planProof && activePane === 'left'}
+              onFocus={() => (activePane = 'left')} onChange={updateLeftContent} onLine={line => (leftPlanLine = line)}
+              onCloseOutline={() => (planOutline = false)} onCloseProof={() => (planProof = false)} onSource={() => setSourceMode(true)} />
           </section>
         {/if}
 
-        <section
-          class:active-pane={activePane === 'right'}
-          class="document-surface document-pane right-pane"
-          aria-label={activeFile?.name ?? 'Right Markdown pane'}
-          onpointerdown={() => (activePane = 'right')}
-          onscroll={revealScrollbars}
-        >
+        <section class:active-pane={activePane === 'right'} class="document-surface document-pane right-pane"
+          aria-label={activeFile?.name ?? 'Right Markdown pane'} onpointerdown={() => (activePane = 'right')} onscroll={revealScrollbars}>
           {#if splitOpen}
-            <button class="pane-close-button" title={text.closeSplitView} onclick={() => closeSplitPane('right')}>
-              <X size={12} />
-            </button>
+            <button class="pane-close-button" title={text.closeSplitView} onclick={() => closeSplitPane('right')}><X size={12} /></button>
           {/if}
-          {#if sourceMode}
-            <CodeMirrorEditor
-              bind:this={sourceEditor}
-              value={content}
-              activeFilePath={settings.activeFilePath}
-              {zoom}
-              onChange={updateContent}
-              onReady={restorePendingNavigation}
-            />
-          {:else}
-            <RichMarkdownEditor
-              bind:this={richEditor}
-              value={content}
-              {images}
-              activeFilePath={settings.activeFilePath}
-              {zoom}
-              onChange={updateContent}
-              onPasteImage={handlePaste}
-              onReady={restorePendingNavigation}
-            />
-          {/if}
+          <CodeMirrorEditor bind:this={sourceEditor} value={content}
+            activeFilePath={settings.activeFilePath} {sourceMode} {zoom} {images} {text}
+            reading={planReading} outline={planOutline && (!splitOpen || activePane === 'right')} proof={planProof && (!splitOpen || activePane === 'right')}
+            onFocus={() => (activePane = 'right')} onChange={updateContent} onLine={line => (rightPlanLine = line)}
+            onCloseOutline={() => (planOutline = false)} onCloseProof={() => (planProof = false)} onSource={() => setSourceMode(true)} />
         </section>
       </div>
         </section>
 
-        <footer class="bottom-bar">
+        <footer class="bottom-bar plan-bottom">
           <div class="bottom-left">
-            <button class:active={sidebarOpen} class="bottom-icon sidebar-toggle" title={sidebarOpen ? text.hideSidebar : text.showSidebar} onclick={() => (sidebarOpen = !sidebarOpen)}>
-              {#if sidebarOpen}
-                <PanelLeftClose size={15} />
-              {:else}
-                <PanelLeftOpen size={15} />
-              {/if}
-            </button>
-            <button class:active={sourceMode} class="bottom-icon" title={sourceMode ? text.readingMode : text.sourceMode} onclick={toggleSourceMode}>
-              <Code2 size={15} />
-            </button>
-            <button class="bottom-icon" title={text.insertTask} onclick={insertTaskCheckbox}>
-              <SquarePlus size={15} />
-            </button>
-            <button class="bottom-icon" title={text.insertCurrentTime} onclick={insertCurrentTime}>
-              <Clock3 size={15} />
-            </button>
-            <button class="bottom-icon" title={text.refreshImageIndex} onclick={refreshImages}>
-              <RefreshCw size={15} />
-            </button>
+            <div class="plan-view-control" role="group" aria-label={text.planView}>
+              <button aria-pressed={!sourceMode} title={text.readingMode} onclick={() => setSourceMode(false)}>{text.planReading}</button>
+              <button aria-pressed={sourceMode} title={text.sourceMode} onclick={() => setSourceMode(true)}>{text.planSource}</button>
+            </div>
+            <button title={text.insertTask} aria-label={text.insertTask} class="plan-tool" onclick={insertTaskCheckbox}><SquareCheck size={15} /><span>{text.planTask}</span></button>
           </div>
-
-          <div class="bottom-status">
-            <span class:dirty={dirty || leftDirty}>{saving || leftSaving ? text.saving : dirty || leftDirty ? text.unsaved : text.saved}</span>
-            <span><Image size={13} /> {images.length}</span>
-            {#if missingImages.length > 0}
-              <span class="warn"><TriangleAlert size={13} /> {missingImages.length}</span>
-            {/if}
-            {#if externalImages.length > 0}
-              <span>{externalImages.length} {text.external}</span>
-            {/if}
-            <span>{wordCount} {text.words}</span>
+          <div class="plan-bottom-right">
+            <button class="plan-tool" aria-pressed={planOutline} aria-label={text.planOutline} title={text.planOutline} onclick={() => (planOutline = !planOutline)}><List size={15} /><span>{text.planOutline}</span></button>
+            <button class="plan-tool" aria-pressed={planProof} aria-label={text.planProof} title={text.planProof} onclick={() => (planProof = !planProof)}><Columns2 size={15} /><span>{text.planProofShort}</span></button>
+            <button bind:this={planMoreButton} class="plan-tool plan-more-trigger" aria-label={text.planMore} title={text.planMore}
+              aria-expanded={planMore} aria-controls="plan-more" onclick={toggleMore}><Ellipsis size={17} /></button>
           </div>
+          {#if planMore}
+            <section id="plan-more" class="plan-more" aria-label={text.planMore}>
+              <small>{text.planView}</small>
+              <div class="plan-view-control">
+                <button aria-pressed={planReading === 'paper'} onclick={() => {planReading = 'paper'; closeMore(true);}}>{text.planPaper}</button>
+                <button aria-pressed={planReading === 'list'} onclick={() => {planReading = 'list'; closeMore(true);}}>{text.planList}</button>
+              </div>
+              <button title={text.insertCurrentTime} onclick={() => {closeMore(); insertCurrentTime();}}><Clock3 size={15} />{text.insertCurrentTime}</button>
+              <button onclick={() => {closeMore(); activeSourceEditor()?.undoEdit();}}><Undo2 size={15} />{text.planUndo}<small>Ctrl+Z</small></button>
+              <button class="sidebar-toggle" onclick={() => {closeMore(true); sidebarOpen = !sidebarOpen;}}><PanelLeftOpen size={15} />{text.showSidebar}</button>
+              <button title={text.refreshImageIndex} onclick={() => {closeMore(true); void refreshImages().catch(setError);}}><RefreshCw size={15} />{text.refreshImageIndex}</button>
+              <div class="plan-save-detail">
+                <span aria-live="polite">{saving || leftSaving ? text.saving : dirty || leftDirty ? text.unsaved : text.saved}</span>
+                <span>{text.planLine} {activePane === 'left' && splitOpen ? leftPlanLine : rightPlanLine}</span>
+                <span><Image size={13} /> {images.length}</span>
+                {#if missingImages.length > 0}<span><TriangleAlert size={13} /> {missingImages.length}</span>{/if}
+                {#if externalImages.length > 0}<span>{externalImages.length} {text.external}</span>{/if}
+                <span>{wordCount} {text.words}</span>
+              </div>
+            </section>
+          {/if}
         </footer>
+        </div>
       {/if}
 
       {#if zoomVisible}
@@ -2062,21 +1798,6 @@
       {/if}
     </div>
 
-    {#if showSettings}
-      <SettingsPage
-        {settings}
-        {text}
-        onClose={() => void setSettingsOpen(false)}
-        onUpdate={(next) => void persistSettings(cloneSettings(next))}
-        {chooseWorkspace}
-        {toggleDailyFile}
-        {toggleAutostart}
-        setMiniOpacity={(value) => void setMiniOpacity(value)}
-        setMiniBackgroundColor={(color) => void setMiniBackgroundColor(color)}
-        chooseQuickNotesFolder={chooseQuickNotesFolder}
-        {revealScrollbars}
-      />
-    {/if}
   </div>
   {/if}
 </main>
