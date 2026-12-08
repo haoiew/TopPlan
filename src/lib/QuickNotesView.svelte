@@ -1,24 +1,16 @@
 <script lang="ts">
   import { afterUpdate, onDestroy, onMount, tick } from 'svelte';
   import {
-    Bold,
     CalendarDays,
     ChevronLeft,
     ChevronRight,
     Check,
     Clock3,
-    Code,
-    Hash,
-    Italic,
-    List,
-    ListOrdered,
     LocateFixed,
     Pencil,
     Search,
     Send,
     Sparkles,
-    SquareCheck,
-    Strikethrough,
     Trash2,
     X,
   } from '@lucide/svelte';
@@ -58,6 +50,8 @@
   } from './quickNotesAi';
   import { createPasteAwareCtrlEnterShortcut } from './quickNoteShortcuts';
   import RichMarkdownEditor from './RichMarkdownEditor.svelte';
+  import QuickNoteSourceEditor from './QuickNoteSourceEditor.svelte';
+  import QuickNoteTools, { type QuickNoteFormat } from './QuickNoteTools.svelte';
   import QuickNotesAiPanel from './QuickNotesAiPanel.svelte';
   import {
     callAiStream,
@@ -226,23 +220,23 @@
   let searchResults: SearchResult[] | null = null;
   let searching = false;
   let formatMenuOpen = false;
-  const formats = [
-    { label: 'noteFormatTag', icon: Hash, apply: () => composerEditor?.insertText('#') },
-    { label: 'noteFormatBullet', icon: List, apply: () => composerEditor?.toggleBulletList() },
-    { label: 'noteFormatNumber', icon: ListOrdered, apply: () => composerEditor?.toggleOrderedList() },
-    { label: 'noteFormatTask', icon: SquareCheck, apply: () => composerEditor?.toggleTaskList() },
-    { label: 'noteFormatBold', icon: Bold, apply: () => composerEditor?.toggleBold() },
-    { label: 'noteFormatItalic', icon: Italic, apply: () => composerEditor?.toggleItalic() },
-    { label: 'noteFormatStrike', icon: Strikethrough, apply: () => composerEditor?.toggleStrike() },
-    { label: 'noteFormatCode', icon: Code, apply: () => composerEditor?.toggleCode() },
-  ];
+  const formats: Record<QuickNoteFormat, () => void> = {
+    tag: () => composerEditor?.insertText('#'),
+    bullet: () => composerEditor?.toggleList('bullet'),
+    number: () => composerEditor?.toggleList('number'),
+    task: () => composerEditor?.toggleList('task'),
+    bold: () => composerEditor?.toggleInline('**'),
+    italic: () => composerEditor?.toggleInline('*'),
+    strike: () => composerEditor?.toggleInline('~~'),
+    code: () => composerEditor?.toggleInline(String.fromCharCode(96)),
+  };
 
-  async function applyComposerFormat(apply: () => void): Promise<void> {
+  async function applyComposerFormat(format: QuickNoteFormat): Promise<void> {
     if (previewDraft) {
       previewDraft = false;
       await tick();
     }
-    apply();
+    formats[format]();
   }
 
   let imageInputBusy = false;
@@ -285,7 +279,7 @@
   let quickNotesScrollbarOpacity = 0;
   let quickNotesScrollbarVisible = false;
   let aiPanelRef: HTMLDivElement | null = null;
-  let composerEditor: RichMarkdownEditor | null = null;
+  let composerEditor: QuickNoteSourceEditor | null = null;
   let editingDayName: string | null = null;
   let titleDraft = '';
   let titleInput: HTMLInputElement | null = null;
@@ -322,10 +316,7 @@
     if (range === 'day') {
       const day = activeDayInfo;
       const content = day ? dayContents.get(day.name) ?? '' : '';
-      const explicit = day
-        ? extractQuickNoteTitle(content)
-        : null;
-      return explicit ?? rangeLabelText;
+      return dayTitle(day, content) ?? rangeLabelText;
     }
     const summaryTitle = summariesInRange
       .map((summary) => aiFileTitle(summary.name))
@@ -422,18 +413,12 @@
       .reverse();
   }
 
-  function explicitTitleFor(day: QuickNoteDayInfo): string | null {
-    const aiTitle = day.polishName ? aiFileTitle(day.polishName) : null;
-    if (aiTitle) {
-      return aiTitle;
-    }
-    const content = dayContents.get(day.name) ?? '';
-    return extractQuickNoteTitle(content);
+  function dayTitle(day: QuickNoteDayInfo | null, content: string): string | null {
+    return extractQuickNoteTitle(content) ?? aiFileTitle(day?.polishName ?? '');
   }
 
-  function displayTitle(day: QuickNoteDayInfo): string {
-    const content = dayContents.get(day.name) ?? '';
-    return explicitTitleFor(day) ?? quickNotePreviewTitle(content) ?? text.clickToView;
+  function displayTitle(day: QuickNoteDayInfo, content: string): string {
+    return dayTitle(day, content) ?? quickNotePreviewTitle(content) ?? text.clickToView;
   }
 
   function displayDate(day: QuickNoteDayInfo): string {
@@ -443,10 +428,6 @@
   function isActiveSidebarDay(day: QuickNoteDayInfo): boolean {
     const date = quickNoteDateFromFileName(day.name);
     return date !== null && dateKey(date) === dateKey(refDate);
-  }
-
-  function titleDraftFor(day: QuickNoteDayInfo): string {
-    return explicitTitleFor(day) ?? '';
   }
 
   function scheduleSidebarTitleMeasure(): void {
@@ -496,9 +477,9 @@
 
   async function startTitleEdit(day: QuickNoteDayInfo, event: MouseEvent): Promise<void> {
     event.stopPropagation();
-    await loadDayContent(day.name);
+    const content = await loadDayContent(day.name);
     editingDayName = day.name;
-    titleDraft = titleDraftFor(day);
+    titleDraft = extractQuickNoteTitle(content) ?? '';
     await tick();
     titleInput?.focus();
     titleInput?.select();
@@ -525,74 +506,22 @@
   }
 
   async function commitTitleEdit(): Promise<void> {
-    const dayName = editingDayName;
-    if (!dayName || savingTitleDayName) {
-      return;
-    }
-    const day = snapshot.days.find((item) => item.name === dayName);
-    if (!day) {
-      return;
-    }
+    const day = snapshot.days.find((item) => item.name === editingDayName);
+    if (!day || savingTitleDayName) return;
     const cleanTitle = titleDraft.trim();
-    const originalContent = await loadDayContent(day.name);
-    const nextContent = setQuickNoteTitle(originalContent, cleanTitle);
-    const oldPolishPath = day.polishPath ? normalizePath(day.polishPath) : null;
-    const oldPolishName = day.polishName;
-    const oldPolishTitle = oldPolishName ? aiFileTitle(oldPolishName) : null;
-    const shouldRenamePolish = Boolean(oldPolishPath && cleanTitle && cleanTitle !== oldPolishTitle);
-    let nextPolishPath = oldPolishPath;
-    let nextPolishName = oldPolishName;
-    let polishContent: string | null = null;
-
-    savingTitleDayName = dayName;
+    savingTitleDayName = day.name;
     try {
-      if (shouldRenamePolish && oldPolishPath) {
-        polishContent = await loadPolishContent(oldPolishPath);
-        const directory = oldPolishPath.slice(0, oldPolishPath.lastIndexOf('/'));
-        nextPolishName = sanitizeFileNamePart(polishFileName(cleanTitle, dateKey(quickNoteDateFromFileName(day.name) ?? refDate))) + '.md';
-        nextPolishPath = directory + '/' + nextPolishName;
+      if (!(await settleDayCardSaves(day.name))) return;
+      const original = await loadDayContent(day.name);
+      const next = setQuickNoteTitle(original, cleanTitle);
+      if (next !== original && (extractQuickNoteTitle(original) ?? '') !== cleanTitle) {
+        const mock = getTestMock();
+        if (mock) mock.files.set(day.name, next);
+        else await writeMarkdownFile(day.path, next, original);
+        setDayContent(day.name, next);
       }
-
-      const mock = getTestMock();
-      if (mock) {
-        mock.files.set(day.name, nextContent);
-        setDayContent(day.name, nextContent);
-        if (shouldRenamePolish && oldPolishPath && nextPolishPath && polishContent !== null) {
-          mock.aiFiles.set(nextPolishPath, polishContent);
-          deleteMockAiFile(mock, oldPolishPath);
-          deletePolishContent(oldPolishPath);
-          setPolishContent(nextPolishPath, polishContent);
-        }
-      } else {
-        await writeMarkdownFile(day.path, nextContent, originalContent);
-        try {
-          if (shouldRenamePolish && oldPolishPath && nextPolishPath && polishContent !== null) {
-            await writeMarkdownFile(nextPolishPath, polishContent);
-            if (nextPolishPath !== oldPolishPath) {
-              await deleteQuickNoteFile(oldPolishPath);
-            }
-          }
-        } catch (error) {
-          try {
-            await writeMarkdownFile(day.path, originalContent);
-          } catch {
-            // 尽力恢复原始标题，原始写入失败信息仍需反馈给用户。
-          }
-          throw error;
-        }
-        setDayContent(day.name, nextContent);
-        if (shouldRenamePolish && oldPolishPath && nextPolishPath && polishContent !== null) {
-          deletePolishContent(oldPolishPath);
-          setPolishContent(nextPolishPath, polishContent);
-        }
-      }
-
       editingDayName = null;
       titleDraft = '';
-      await refresh();
-      if (sidebarOpen) {
-        await ensureSidebarDaysLoaded();
-      }
     } catch (error) {
       setNotify(error instanceof Error ? error.message : String(error));
     } finally {
@@ -902,7 +831,7 @@
 
   const handleComposerKeydown = createPasteAwareCtrlEnterShortcut(() => {
     void submitEntry();
-  }, () => composerEditor?.insertNewline());
+  }, () => composerEditor?.insertText('\n'));
 
   function toggleSearch(): void {
     searchOpen = !searchOpen;
@@ -1930,6 +1859,7 @@
             <p class="qn-sidebar-empty">{text.quickNotesEmpty}</p>
           {:else}
             {#each snapshot.days as day (day.name)}
+              {@const sidebarTitle = displayTitle(day, dayContents.get(day.name) ?? '')}
               <div class:active={isActiveSidebarDay(day)} class="qn-sidebar-item" data-day={day.name}>
                 <div class="qn-sidebar-item-main">
                   {#if editingDayName === day.name}
@@ -1938,6 +1868,7 @@
                       class="qn-sidebar-title-input"
                       value={titleDraft}
                       aria-label={text.editQuickNotesTitle}
+                      placeholder={sidebarTitle}
                       title={titleDraft}
                       disabled={savingTitleDayName === day.name}
                       oninput={(event) => (titleDraft = event.currentTarget.value)}
@@ -1946,12 +1877,12 @@
                       onclick={(event) => event.stopPropagation()}
                     />
                   {:else}
-                    <button class="qn-sidebar-select" title={displayTitle(day)} onclick={() => selectSidebarDay(day)}>
+                    <button class="qn-sidebar-select" title={sidebarTitle} onclick={() => selectSidebarDay(day)}>
                       <span
                         class:overflowing={overflowingSidebarTitles.has(day.name)}
                         class="qn-sidebar-title"
                         data-day={day.name}
-                      >{displayTitle(day)}</span>
+                      >{sidebarTitle}</span>
                       <span class="qn-sidebar-meta">
                         <span class="qn-sidebar-count">{countEntries(day)} {text.entries}</span>
                         <span class="qn-sidebar-date">{displayDate(day)}</span>
@@ -2072,21 +2003,18 @@
             <span><Pencil size={14} />{dateKey(refDate) === dateKey(new Date()) ? text.noteWriteToday : text.noteWrite}</span>
             <button onkeydown={handleComposerKeydown} onclick={() => { if (previewDraft) void editComposer(); else previewDraft = true; }}>{previewDraft ? text.edit : text.preview}</button>
           </header>
-          <div class="qn-composer-editor-host" hidden={previewDraft} role="textbox" aria-multiline="true" aria-label={text.entryPlaceholder} tabindex="-1">
-            <RichMarkdownEditor
-              bind:this={composerEditor}
-              value={newEntryText}
-              activeFilePath="__topplan_quick_notes_composer__"
-              imageData={quickNoteImageData}
-              compact={true}
-              quickNoteTasks
-              onChange={(value) => (newEntryText = value)}
-              onKeydown={handleComposerKeydown}
-              onPasteImage={handleEditorPaste}
-            />
-            {#if !newEntryText.trim()}
-              <span class="qn-composer-placeholder">{text.notePrompt}</span>
-            {/if}
+          <div class="qn-composer-editor-host" hidden={previewDraft}>
+            {#key currentDraftKey}
+              <QuickNoteSourceEditor
+                bind:this={composerEditor}
+                value={newEntryText}
+                label={text.entryPlaceholder}
+                placeholder={text.notePrompt}
+                onChange={(value) => (newEntryText = value)}
+                onKeydown={handleComposerKeydown}
+                onPasteImage={handleEditorPaste}
+              />
+            {/key}
           </div>
           {#if previewDraft && newEntryText.trim()}
             <div class="qn-draft-preview">
@@ -2096,20 +2024,8 @@
             <button class="qn-draft-preview qn-draft-placeholder" onclick={() => void editComposer()}>{text.notePrompt}</button>
           {/if}
           <div class="qn-composer-toolbar">
-            <button class="qn-composer-tool" title="插入图片" aria-label="插入图片" disabled={imageInputBusy} onclick={() => void chooseComposerImage()}>{@render noteIcon('image', 16)}</button>
-            <button class:active={formatMenuOpen} class="qn-composer-tool qn-composer-format-trigger"
-              title={text.noteFormat} aria-label={text.noteFormat} aria-expanded={formatMenuOpen} aria-controls="qn-composer-formats"
-              onclick={() => (formatMenuOpen = !formatMenuOpen)}>{@render noteIcon('format', 16)}</button>
-            <div id="qn-composer-formats" class="qn-composer-formats" class:expanded={formatMenuOpen} inert={!formatMenuOpen} aria-hidden={!formatMenuOpen}>
-              <div class="qn-composer-format-strip" role="group" aria-label={text.noteFormat}>
-                {#each formats as format}
-                  <button type="button" class="qn-composer-tool" title={text[format.label]} aria-label={text[format.label]}
-                    onmousedown={event => event.preventDefault()} onclick={() => void applyComposerFormat(format.apply)}>
-                    <format.icon size={15} aria-hidden="true" />
-                  </button>
-                {/each}
-              </div>
-            </div>
+            <QuickNoteTools {text} bind:expanded={formatMenuOpen} groupId="qn-composer-formats"
+              imageBusy={imageInputBusy} onImage={() => void chooseComposerImage()} onFormat={(format) => void applyComposerFormat(format)} />
             <span class="qn-composer-submit" title={text.noteRecordShortcut}>
               <button class="qn-add-button qn-composer-send" aria-label={text.addEntry} aria-keyshortcuts="Control+Enter" disabled={submittingEntry || !newEntryText.trim()} onclick={() => void submitEntry()}>
                 <span class="qn-composer-send-label">{text.noteRecord}</span>
@@ -2202,11 +2118,13 @@
                         </div>
                       {/if}
                       <header class="qn-card-head">
+                        {#if !heading && progress.total > 0}
+                          <span class="qn-card-progress qn-card-progress-leading"><span aria-hidden="true" style:--progress={progress.checked / progress.total * 100 + '%'}></span>{progress.checked}/{progress.total}</span>
+                        {/if}
                         {#if card.entry.time}
                           <span class="qn-card-time">{card.entry.time}</span>
                         {/if}
                         <span class="qn-card-head-meta">
-                          {#if !heading && progress.total > 0}<span class="qn-card-progress"><span aria-hidden="true" style:--progress={progress.checked / progress.total * 100 + '%'}></span>{progress.checked}/{progress.total}</span>{/if}
                           {#if cardSaveState.get(cardKey(day.name, card.index)) === 'saving'}
                             <span class="qn-card-save-state" aria-live="polite">{text.saving}</span>
                           {:else if cardSaveState.get(cardKey(day.name, card.index)) === 'saved'}

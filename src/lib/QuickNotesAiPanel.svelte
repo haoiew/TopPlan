@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowDown, ChevronDown, FileDown, LoaderCircle, RotateCw, Sparkles, Trash2, X } from '@lucide/svelte';
+  import { ArrowDown, ChevronDown, ChevronRight, FileDown, LoaderCircle, RotateCw, Sparkles, Trash2, X } from '@lucide/svelte';
   import RichMarkdownEditor from './RichMarkdownEditor.svelte';
   import { QUICK_NOTES_BRIEF_MARKER } from './quickNotesAi';
   import { extractAiKeywords } from './quickNotes';
@@ -103,7 +103,7 @@
     <footer class="card-footer">
       {#if progress}
         <details class="usage">
-          <summary>{text.quickNotesAiUsage}</summary>
+          <summary><ChevronRight size={12} aria-hidden="true" />{text.quickNotesAiUsage}</summary>
           <dl>
             <dt>{text.usageInputTokens}</dt>
             <dd>{formatTokens(progress.inputTokens, progress.inputEstimated)}</dd>
@@ -121,7 +121,7 @@
         {/if}
         <button type="button" class="label-button accent-button originals" onclick={onShowOriginals}>
           {text.quickNotesAiShowOriginals}
-          <ArrowDown size={13} aria-hidden="true" />
+          <ArrowDown size={12} aria-hidden="true" />
         </button>
       {/if}
     </footer>
@@ -134,10 +134,10 @@
     --card-action: var(--workbench-action, color-mix(in srgb, var(--accent-strong) 68%, var(--ink)));
     --card-edge: color-mix(in srgb, var(--muted) 12%, var(--surface));
     --card-wash: color-mix(in srgb, var(--accent-strong) 8%, var(--surface));
-    --card-gutter: 0.875rem;
+    --card-gutter: clamp(1rem, 4.8vw, 1.375rem);
     min-inline-size: 0;
     border: 1px solid var(--card-edge);
-    border-radius: 0.75rem;
+    border-radius: 0.875rem;
     background: var(--surface);
     box-shadow: var(--note-shadow);
     color: var(--ink);
@@ -151,14 +151,15 @@
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 0.25rem 0.5rem;
-    padding: 0.4375rem var(--card-gutter);
+    gap: 0.375rem 0.625rem;
   }
+
+  .card-header { padding: 0.5rem var(--card-gutter); }
 
   .kind-label {
     display: flex;
     align-items: center;
-    gap: 0.375rem;
+    gap: 0.45rem;
     margin: 0;
     color: var(--card-action);
     font-size: 0.75rem;
@@ -169,11 +170,11 @@
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.125rem;
+    gap: 0.2rem;
     margin-inline-start: auto;
   }
 
-  .ai-card-ready .card-header { padding-block: 0.38rem 0.17rem; }
+  .ai-card-ready .card-header { padding-block: 0.75rem 0.45rem; }
 
   .action-icon,
   .label-button {
@@ -222,22 +223,22 @@
   }
 
   .result {
-    --result-indent: 1.25rem;
-    max-block-size: min(40vh, 16rem);
+    --result-indent: 1.42rem;
+    max-block-size: min(44vh, 17.5rem);
     overflow: auto;
     scrollbar-width: thin;
     padding-inline: var(--card-gutter);
   }
 
-  .result.brief { max-block-size: min(52vh, 20rem); }
+  .result.brief { max-block-size: min(56vh, 22rem); }
   .result.full-result { max-block-size: none; overflow: visible; }
-  .result > div { padding-block: 0.1rem 0.6rem; }
+  .result > div { padding-block: 0.22rem 0.9rem; }
 
   .result-title {
-    margin: 0 0 0.45rem;
+    margin: 0 0 0.72rem;
     font-size: 1.12rem;
     font-weight: 700;
-    line-height: 1.28;
+    line-height: 1.35;
     text-wrap: balance;
   }
 
@@ -246,21 +247,21 @@
     padding: 0;
     font: inherit;
     font-size: 0.875rem;
-    line-height: 1.54;
+    line-height: 1.68;
   }
 
   .result :global(.ProseMirror > :is(h2, h3, h4)) {
-    margin-block: 0.85em 0.22em;
+    margin-block: 1.08em 0.35em;
     color: var(--card-action);
     font-size: 0.94em;
     font-weight: 650;
     line-height: 1.5;
   }
   .brief :global(.rich-editor-compact .ProseMirror > blockquote:first-child) {
-    padding: 0.45rem 0.58rem;
-    margin: 0 0 0.5rem;
+    padding: 0.65rem 0.72rem;
+    margin: 0 0 0.68rem;
     border: 0;
-    border-radius: 0.35rem;
+    border-radius: 0.45rem;
     background: var(--card-wash);
     color: var(--ink);
     font-style: normal;
@@ -277,7 +278,7 @@
   .result :global(.ProseMirror > p:last-child:has(> br.ProseMirror-trailingBreak:only-child)) { display: none; }
 
   .result :global(.rich-editor-compact .ProseMirror :is(ul, ol)) {
-    margin-block: 0.18em 0.42em;
+    margin-block: 0.28em 0.52em;
     padding-inline: 0;
   }
   .result :global(.rich-editor-compact .ProseMirror ol) {
@@ -293,7 +294,7 @@
   .result :global(.ProseMirror ul > li:not([data-checked])::before) {
     position: absolute;
     inset-inline-start: 0.3rem;
-    inset-block-start: 0.73em;
+    inset-block-start: 0.78em;
     inline-size: 0.28rem;
     block-size: 0.28rem;
     border-radius: 50%;
@@ -303,7 +304,7 @@
   .result :global(.ProseMirror ul > li[data-checked]) {
     gap: 0;
     padding-inline-start: 0;
-    margin-block: 0.24em;
+    margin-block: 0.38em;
     opacity: 1;
   }
   .result :global(.ProseMirror li[data-checked] > label) {
@@ -364,15 +365,21 @@
   .failure .failure-detail { margin-block-start: 0.25rem; color: var(--card-muted); }
 
   .card-footer {
-    border-radius: 0 0 0.75rem 0.75rem;
-    background: color-mix(in srgb, var(--muted) 3%, var(--surface));
-    padding-block: 0.16rem;
+    align-items: flex-start;
+    margin-inline: var(--card-gutter);
+    padding-block: 0 0.7rem;
   }
 
   .originals {
     margin-inline-start: auto;
+    min-block-size: 1.875rem;
+    padding-inline: 0.65rem;
+    gap: 0.36rem;
+    border-radius: 0.45rem;
     background: var(--card-wash);
+    font-size: 0.79rem;
   }
+  .result-toggle { min-block-size: 1.875rem; }
   .result-toggle[aria-expanded="true"] :global(svg) { transform: rotate(180deg); }
 
   .usage {
@@ -383,16 +390,22 @@
   }
 
   .usage summary {
-    padding-block: 0.3125rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.325rem;
+    min-block-size: 1.875rem;
     border-radius: 0.3125rem;
+    list-style: none;
     cursor: pointer;
   }
+  .usage summary::-webkit-details-marker { display: none; }
+  .usage[open] summary :global(svg) { transform: rotate(90deg); }
 
   .usage dl {
     display: grid;
     grid-template-columns: auto auto;
     gap: 0.125rem 0.625rem;
-    margin: 0 0 0.375rem;
+    margin: 0.2rem 0 0;
   }
 
   .usage dd {

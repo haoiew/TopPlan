@@ -43,7 +43,7 @@ test('composer format tools expand inline and stay open until the draft or note 
   const trigger = page.getByRole('button', { name: '文字格式', exact: true });
   const formatTools = page.getByRole('group', { name: '文字格式', exact: true });
   const send = page.locator('.qn-composer-send');
-  const composer = page.locator('.qn-composer-editor-host .ProseMirror');
+  const composer = page.locator('.qn-source-editor .cm-content');
   await expect(page.locator('.qn-composer-toolbar kbd')).toHaveCount(0);
   await expect(send.locator('svg')).toBeVisible();
   await expect(send.locator('..')).toHaveAttribute('title', '记下这条笔记（Ctrl + Enter）');
@@ -203,7 +203,7 @@ test('quick notes view lists today entries newest first and adds a new entry', a
   expect(state.entries).toEqual(['## 14:30\n下午的记录', '## 09:30\n早上的想法']); // 倒序
 
   await page.locator('.qn-draft-placeholder').click();
-  await page.locator('.qn-composer-editor-host .ProseMirror').fill('晚上补充一条');
+  await page.locator('.qn-source-editor .cm-content').fill('晚上补充一条');
   await page.locator('.qn-composer-send').click();
   await page.waitForTimeout(250);
 
@@ -215,7 +215,7 @@ test('quick notes view lists today entries newest first and adds a new entry', a
 test('pasted Markdown tasks render in draft preview and save as a titled checklist', async ({ page }) => {
   await loadPage(page);
   await setQuickNotes(page, localDateKey(), '');
-  const composer = page.locator('.qn-composer-editor-host .ProseMirror');
+  const composer = page.locator('.qn-source-editor .cm-content');
   const placeholder = page.locator('.qn-draft-placeholder');
   await expect(placeholder).toBeVisible();
   await expect(composer).toBeHidden();
@@ -225,6 +225,8 @@ test('pasted Markdown tasks render in draft preview and save as a titled checkli
     clipboardData.setData('text/plain', '# 今日计划\n\n- [ ] 1. 核对文件\n- [x] 2. 海图校核');
     element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
   });
+  await expect(composer).toContainText('- [ ] 1. 核对文件');
+  await expect(composer.locator('input[type="checkbox"]')).toHaveCount(0);
   await page.locator('.qn-composer-head').getByRole('button', { name: '预览' }).click();
   const boxes = page.locator('.qn-draft-preview input[type="checkbox"]');
   await expect(boxes).toHaveCount(2);
@@ -259,7 +261,7 @@ test('long quick notes composer content shares the scroll surface with its cards
   await setQuickNotes(page, today, '## 08:30\n已有卡片');
 
   const longText = Array.from({ length: 45 }, (_, index) => `输入框第 ${index + 1} 行，用于确认随手记输入框的滚动。`).join('\n');
-  const editor = page.locator('.qn-composer-editor-host .ProseMirror');
+  const editor = page.locator('.qn-source-editor .cm-content');
   await page.locator('.qn-draft-placeholder').click();
   await editor.fill(longText);
   const scroll = page.locator('.qn-scroll-content');
@@ -453,17 +455,17 @@ test('quick notes does not submit when Enter inherits a stale Ctrl modifier afte
   const today = localDateKey();
   await setQuickNotes(page, today, '');
 
-  const editor = page.locator('.qn-composer-editor-host .ProseMirror');
+  const editor = page.locator('.qn-source-editor .cm-content');
   await page.locator('.qn-draft-placeholder').click();
   await editor.fill('粘贴后的内容');
-  await dispatchPasteThenStaleCtrlEnter(page, '.qn-composer-editor-host .ProseMirror');
+  await dispatchPasteThenStaleCtrlEnter(page, '.qn-source-editor .cm-content');
   await page.waitForTimeout(150);
 
   expect((await qnState(page)).cardCount).toBe(0);
   await expect(editor).toContainText('粘贴后的内容');
-  await expect(editor.locator('p')).toHaveCount(2);
+  await expect(editor.locator('.cm-line')).toHaveCount(2);
 
-  await dispatchCtrlEnter(page, '.qn-composer-editor-host .ProseMirror');
+  await dispatchCtrlEnter(page, '.qn-source-editor .cm-content');
   await expect.poll(async () => (await qnState(page)).cardCount).toBe(1);
 });
 
@@ -513,7 +515,9 @@ test('quick notes utility controls and sidebar rows keep the compact visual cont
   await setQuickNotes(page, today, '# 今天标题\n\n## 09:30\n今天的记录');
 
   await page.locator('.qn-range-trigger').click();
-  await expect(page.locator('.qn-today-button')).toBeVisible();
+  const todayAction = page.locator('.qn-today-button');
+  await expect(todayAction).toBeVisible();
+  expect(await todayAction.evaluate(button => parseFloat(getComputedStyle(button).fontSize))).toBeGreaterThan(0);
   await page.locator('.qn-range-trigger').click();
   await page.locator('.qn-range-label').click();
   const layout = await page.evaluate(() => {
@@ -561,7 +565,7 @@ test('quick notes utility controls and sidebar rows keep the compact visual cont
   expect(layout.count.left).toBeLessThan(layout.date.left);
 });
 
-test('quick notes sidebar prefers AI titles and persists edited titles', async ({ page }) => {
+test('quick notes uses manual titles first and keeps them independent of AI titles', async ({ page }) => {
   await loadPage(page);
   const today = localDateKey();
   await setQuickNotes(page, today, '# 原始手动标题\n\n## 09:30\n正文内容');
@@ -574,7 +578,7 @@ test('quick notes sidebar prefers AI titles and persists edited titles', async (
 
   await page.locator('.qn-range-label').click();
   const item = page.locator(`.qn-sidebar-item[data-day="${today}.md"]`);
-  await expect(item.locator('.qn-sidebar-title')).toHaveText('AI 标题');
+  await expect(item.locator('.qn-sidebar-title')).toHaveText('原始手动标题');
   await item.hover();
   await item.locator('.qn-title-edit').click();
   const input = item.locator('.qn-sidebar-title-input');
@@ -584,7 +588,7 @@ test('quick notes sidebar prefers AI titles and persists edited titles', async (
   await expect(item.locator('.qn-sidebar-title')).toHaveText('新的侧栏标题');
 
   const state = await qnState(page);
-  expect(state.polishNames).toEqual(['ai提炼的精炼版：新的侧栏标题 - ' + today.replace(/-/g, '') + '.md']);
+  expect(state.polishNames).toEqual(['ai提炼的精炼版：AI 标题 - ' + today.replace(/-/g, '') + '.md']);
   const files = await page.evaluate(() => Object.fromEntries(window.__TOPPLAN_TEST__.quickNotesMock.files));
   expect(files[`${today}.md`]).toMatch(/^# 新的侧栏标题\n\n## 09:30/);
 });
@@ -677,7 +681,7 @@ test('pasted image is previewed in the composer and enables adding the note', as
   await page.locator('.qn-draft-placeholder').click();
 
   await page.evaluate(() => {
-    const editor = document.querySelector('.qn-composer-editor-host .ProseMirror');
+    const editor = document.querySelector('.qn-source-editor .cm-content');
     if (!(editor instanceof HTMLElement)) {
       throw new Error('Composer editor not found.');
     }
@@ -689,7 +693,9 @@ test('pasted image is previewed in the composer and enables adding the note', as
     editor.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
   });
 
-  const pastedImage = page.locator('.qn-composer-editor-host img:not(.ProseMirror-separator)');
+  await expect(page.locator('.qn-source-editor .cm-content')).toContainText('![](QuickNotes/images/topplan-test.png)');
+  await page.locator('.qn-composer-head').getByRole('button', { name: '预览' }).click();
+  const pastedImage = page.locator('.qn-draft-preview img:not(.ProseMirror-separator)');
   await expect(pastedImage).toHaveCount(1);
   await expect
     .poll(() => pastedImage.getAttribute('src'))
@@ -815,23 +821,39 @@ test('AI status and results keep original notes visible, with a link back to the
   await expect(original).toBeVisible();
   await expect(panel.getByText('已确认的事项。')).toBeVisible();
   const readingLayout = await panel.locator('.result').evaluate((element) => {
+    const card = element.closest('.ai-card');
+    const cardBounds = card.getBoundingClientRect();
     const title = element.querySelector('.result-title');
+    const titleBounds = title.getBoundingClientRect();
     const heading = element.querySelector('.ProseMirror h2');
     const bullets = element.querySelectorAll('ul > li:not([data-checked]) > p');
     const task = element.querySelector('li[data-checked] > div > p');
     const reference = element.querySelector('.ProseMirror a');
+    const usage = card.querySelector('.usage summary').getBoundingClientRect();
+    const originals = card.querySelector('button.originals').getBoundingClientRect();
     return {
       titleSize: parseFloat(getComputedStyle(title).fontSize),
       headingSize: parseFloat(getComputedStyle(heading).fontSize),
       bulletLeft: [...bullets].map((bullet) => bullet.getBoundingClientRect().left),
       taskLeft: task.getBoundingClientRect().left,
       referenceSize: parseFloat(getComputedStyle(reference).fontSize),
+      titleInset: titleBounds.left - cardBounds.left,
+      usageInset: usage.left - cardBounds.left,
+      originalsInset: cardBounds.right - originals.right,
+      originalsBottom: cardBounds.bottom - originals.bottom,
     };
   });
   expect(readingLayout.titleSize).toBeGreaterThan(readingLayout.headingSize);
   expect(readingLayout.referenceSize).toBeLessThan(readingLayout.headingSize);
   expect(readingLayout.bulletLeft).toHaveLength(2);
   for (const left of readingLayout.bulletLeft) expect(left).toBeCloseTo(readingLayout.taskLeft, 0);
+  expect(readingLayout.titleInset).toBeGreaterThanOrEqual(20);
+  expect(readingLayout.usageInset).toBeCloseTo(readingLayout.titleInset, 0);
+  expect(readingLayout.originalsInset).toBeCloseTo(readingLayout.titleInset, 0);
+  expect(readingLayout.originalsBottom).toBeGreaterThanOrEqual(10);
+  await panel.locator('.usage summary').click();
+  await expect(panel.getByText('输入 tokens')).toBeVisible();
+  await panel.locator('.usage summary').click();
   await panel.getByRole('link', { name: '09:30' }).click();
   await expect(original).toHaveClass(/qn-highlight/);
   await expect(page).toHaveURL(TOPPLAN_TEST_URL);
@@ -1349,11 +1371,10 @@ test('quick capture appends today note and keeps the flomo-style editor live', a
   await expect(editor).toBeEditable();
   await expect(page.locator('.quick-capture-placeholder')).toHaveText('现在的想法是...');
   await editor.fill('刚想到的新记录');
+  await page.click('[aria-label="文字格式"]');
+  await expect(page.locator('.quick-capture-toolbar .qn-composer-format-strip button')).toHaveCount(8);
   await page.click('[aria-label="无序列表"]');
   await expect(editor.locator('li')).toHaveCount(1);
-  await page.click('[aria-label="文字格式"]');
-  await expect(page.locator('.quick-capture-format-menu button')).toHaveCount(4);
-  await page.keyboard.press('Escape');
   await expect(page.locator('.quick-capture-send')).toBeEnabled();
   await page.click('[aria-label="插入标签"]');
   await page.click('.quick-capture-send');

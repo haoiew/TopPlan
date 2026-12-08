@@ -1,6 +1,6 @@
 [package]
 name = "topplan"
-version = "0.4.0"
+version = "0.5.0"
 description = "A local-first daily planner and Markdown task manager."
 authors = ["Haoiew"]
 license = "CC-BY-4.0"

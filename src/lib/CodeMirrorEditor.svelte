@@ -7,7 +7,10 @@
   import { drawSelection, EditorView, keymap, lineNumbers, type ViewUpdate } from '@codemirror/view';
   import { Pencil, Plus, X } from '@lucide/svelte';
   import { isTopplanIndentComment, toggleTaskMarkerOnLine } from './markdownView';
-  import { planBlock, planChapters, planFormatting, type Chapter } from './planMarkdown';
+  import {
+    planBlock, planChapters, planFormatting, planListIndent, planListPrefix, planReadingSelection, planTaskNumberLines,
+    restartPlanNumbering, type Chapter,
+  } from './planMarkdown';
   import RichMarkdownEditor from './RichMarkdownEditor.svelte';
   import type { ImageReference } from '../types';
 
@@ -43,6 +46,8 @@
   let chapterLevel = 2;
   let placement: 'at' | 'before' | 'end' = 'before';
   let chapterForm: { chapter?: Chapter; line: number; before: number; body: string | null } | null = null;
+  let numberMenu: { line: number; x: number; y: number; doc: EditorState['doc'] } | null = null;
+  let numberMenuButton: HTMLButtonElement;
   let currentChapter: Chapter | undefined;
   let chapters: Chapter[] = [];
   let outlineDoc: EditorState['doc'] | undefined;
@@ -56,6 +61,7 @@
   function appearance(source: boolean, style: typeof reading, showProof: boolean, refs: ImageReference[], path: string | null) {
     return [
       source ? [lineNumbers(), foldGutter()] : [],
+      source ? [] : planReadingSelection,
       planFormatting({ reading: source ? null : style, proof: showProof, images: refs, path }),
     ];
   }
@@ -72,7 +78,7 @@
           const line = state.doc.lineAt(state.selection.main.head);
           if (!/^\s*(?:>\s*)*(?:[-*+]|\d+[.)])(?:\s|$)/.test(line.text)) return false;
           const block = planBlock(state, state.selection.main.head);
-          return block.name === 'ListItem' && continueList(editor);
+          return block.name === 'ListItem' && (continueNumberedTask(editor) || continueList(editor));
         } },
         { key: 'Tab', run: () => indent(2) },
         { key: 'Shift-Tab', run: () => indent(-2) },
@@ -86,7 +92,7 @@
         ...historyKeymap, ...defaultKeymap,
       ]),
       display.of(appearance(sourceMode, reading, proof, images, activeFilePath)),
-      EditorView.domEventHandlers({ focus: () => { onFocus(); } }),
+      EditorView.domEventHandlers({ focus: () => { onFocus(); }, contextmenu: openNumberMenu }),
       EditorView.updateListener.of(update => {
         if (update.docChanged) for (const bookmark of imageBookmarks) {
           const empty = bookmark.from === bookmark.to;
@@ -272,10 +278,67 @@
     edit({from: line.from, to: line.to, insert: next}, line.from + offset);
   }
 
+  function openNumberMenu(event: MouseEvent, editor: EditorView) {
+    if (sourceMode || editor.state.readOnly || !(event.target instanceof Element)) return false;
+    const marker = event.target.closest<HTMLElement>('[data-plan-ordinal]');
+    if (!marker) return false;
+    const line = editor.state.doc.lineAt(editor.posAtDOM(marker)).number;
+    if (!planListPrefix(editor.state.doc.line(line).text)?.number) return false;
+    const anchor = marker.getBoundingClientRect();
+    numberMenu = {
+      line, doc: editor.state.doc,
+      x: Math.max(8, Math.min(event.clientX || anchor.left, window.innerWidth - 170)),
+      y: Math.max(8, Math.min(event.clientY || anchor.bottom, window.innerHeight - 48)),
+    };
+    void tick().then(() => numberMenuButton?.focus());
+    return true;
+  }
+
+  function closeNumberMenu(event: PointerEvent) {
+    if (numberMenu && event.target instanceof Node && !numberMenuButton?.contains(event.target)) numberMenu = null;
+  }
+
+  function restartSelectedNumbering() {
+    const target = numberMenu;
+    numberMenu = null;
+    if (!view || !target || target.doc !== view.state.doc) return;
+    const changes = restartPlanNumbering(view.state, target.line);
+    if (changes.length) edit(changes);
+  }
+
+  function continueNumberedTask(editor: EditorView) {
+    const {state} = editor;
+    const head = state.selection.main.head;
+    const line = state.doc.lineAt(head);
+    const prefix = planListPrefix(line.text);
+    if (!prefix?.task || !prefix.number || /^\d/.test(prefix.marker) || head < line.from + prefix.contentFrom) return false;
+    if (!line.text.slice(prefix.contentFrom).trim()) {
+      edit({from: line.from, to: line.to}, line.from);
+      return true;
+    }
+    const {number} = prefix;
+    const insertedPrefix = line.text.slice(0, number.from).replace(/\[[xX]\]/, '[ ]');
+    const insert = '\n' + insertedPrefix + (number.value + 1) + line.text.slice(number.to, prefix.contentFrom);
+    const following = planTaskNumberLines(state, line.number).slice(1).map((item, index) => ({
+      from: item.line.from + item.number.from,
+      to: item.line.from + item.number.to,
+      insert: String(number.value + index + 2),
+    }));
+    edit([{from: head, insert}, ...following], head + insert.length);
+    return true;
+  }
+
   function indent(amount: number) {
     if (!view) return false;
     const {state} = view;
     const line = state.doc.lineAt(state.selection.main.head);
+    if (!sourceMode) {
+      const listChanges = planListIndent(state, line.number, amount);
+      if (listChanges) {
+        if (listChanges.length) edit(listChanges, state.changes(listChanges).mapPos(state.selection.main.head, 1));
+        return true;
+      }
+    }
     const prior = line.number > 1 ? state.doc.line(line.number - 1) : null;
     const metadata = !sourceMode && prior && isTopplanIndentComment(prior.text) ? prior : null;
     const block = planBlock(state, state.selection.main.head);
@@ -360,6 +423,7 @@
   }
 </script>
 
+<svelte:window onpointerdown={closeNumberMenu} />
 <div class="plan-workbench" class:has-proof={proof} class:has-outline={outline} style:--editor-zoom={zoom}>
   {#if outline}
     <aside class="plan-outline" aria-label={text.planOutline}>
@@ -374,6 +438,12 @@
     </aside>
   {/if}
   <div bind:this={host} class="editor-host plan-editor" class:plan-source={sourceMode} data-reading={reading}></div>
+  {#if numberMenu}
+    <button class="plan-number-menu" bind:this={numberMenuButton} style:left={numberMenu.x + 'px'} style:top={numberMenu.y + 'px'}
+      onclick={restartSelectedNumbering} onkeydown={(event) => {
+        if (event.key === 'Escape') { numberMenu = null; view?.focus(); }
+      }}>{text.planRestartNumbering}</button>
+  {/if}
   {#if proof}
     <aside class="plan-proof" aria-label={text.planProof}>
       <div class="plan-tool-heading">

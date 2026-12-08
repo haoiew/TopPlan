@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { Bold, Hash, Image as ImageIcon, Italic, List, ListOrdered, Pin, PinOff, Send, Strikethrough, Type, X, Code } from '@lucide/svelte';
+  import { Pin, PinOff, Send, X } from '@lucide/svelte';
   import RichMarkdownEditor from './RichMarkdownEditor.svelte';
+  import QuickNoteTools, { type QuickNoteFormat } from './QuickNoteTools.svelte';
   import { appendEntry, appendQuickNoteFile } from './quickNotes';
   import { createPasteAwareCtrlEnterShortcut } from './quickNoteShortcuts';
   import {
@@ -39,8 +40,22 @@
   let persistTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingPosition: { x: number; y: number } | null = null;
   let unlistenMoved: (() => void) | null = null;
+  let unlistenFocus: (() => void) | null = null;
   let unlistenSettings: (() => void) | null = null;
   let imageData: Record<string, string> = {};
+  let captureFocused = true;
+  let hiding = false;
+
+  const formats: Record<QuickNoteFormat, () => void> = {
+    tag: () => editor?.insertText('#'),
+    bullet: () => editor?.toggleBulletList(),
+    number: () => editor?.toggleOrderedList(),
+    task: () => editor?.toggleTaskList(),
+    bold: () => editor?.toggleBold(),
+    italic: () => editor?.toggleItalic(),
+    strike: () => editor?.toggleStrike(),
+    code: () => editor?.toggleCode(),
+  };
 
   function getTestMock(): QuickCaptureMock | null {
     const testWindow = window as Window & { __TOPPLAN_TEST__?: { quickNotesMock?: QuickCaptureMock } };
@@ -150,17 +165,23 @@
   }
 
   async function hideCapture(): Promise<void> {
+    if (hiding || !isTauriRuntime) return;
+    hiding = true;
+    captureFocused = false;
+    formatMenuOpen = false;
     if (persistTimer) {
       clearTimeout(persistTimer);
       persistTimer = null;
     }
-    if (isTauriRuntime) {
-      const position = pendingPosition;
-      pendingPosition = null;
-      await saveQuickCaptureState(draft, alwaysOnTop, position);
-    }
-    if (isTauriRuntime) {
+    const position = pendingPosition;
+    pendingPosition = null;
+    try {
       await hideWindow();
+      await saveQuickCaptureState(draft, alwaysOnTop, position);
+    } catch (error) {
+      setError(error);
+    } finally {
+      hiding = false;
     }
   }
 
@@ -272,11 +293,6 @@
     schedulePersist();
   }
 
-  function toggleFormatMenu(event: MouseEvent): void {
-    event.stopPropagation();
-    formatMenuOpen = !formatMenuOpen;
-  }
-
   onMount(() => {
     if (isTauriRuntime) {
       void setAlwaysOnTop(alwaysOnTop).catch(setError);
@@ -297,6 +313,11 @@
       });
 
       const current = getCurrentWindow();
+      void current.onFocusChanged(({ payload: focused }) => {
+        const lostFocus = captureFocused && !focused;
+        captureFocused = focused;
+        if (lostFocus && !imageInputBusy && !submitting) void hideCapture();
+      }).then((unlisten) => { unlistenFocus = unlisten; }).catch(setError);
       void current.onMoved(async ({ payload }) => {
         try {
           const scale = await current.scaleFactor();
@@ -322,11 +343,12 @@
       void saveQuickCaptureState(draft, alwaysOnTop, pendingPosition).catch(() => undefined);
     }
     unlistenMoved?.();
+    unlistenFocus?.();
     unlistenSettings?.();
   });
 </script>
 
-<svelte:window onkeydown={handleKeydown} onclick={() => (formatMenuOpen = false)} />
+<svelte:window onkeydown={handleKeydown} />
 
 <main class="quick-capture">
   <header class="quick-capture-header" role="toolbar" tabindex="-1" data-tauri-drag-region onpointerdown={dragFromHeader}>
@@ -358,6 +380,7 @@
       activeFilePath="__topplan_quick_capture__"
       imageData={imageData}
       compact={true}
+      quickNoteTasks
       onChange={updateDraft}
       onKeydown={handleSubmitShortcut}
       onPasteImage={handlePasteImage}
@@ -371,22 +394,9 @@
     <div class="quick-capture-error" role="alert">{errorMessage}</div>
   {/if}
 
-  {#if formatMenuOpen}
-    <div class="quick-capture-format-menu" role="menu" tabindex="-1" onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
-      <button title="粗体" aria-label="粗体" onclick={() => { editor?.toggleBold(); formatMenuOpen = false; }}><Bold size={16} /></button>
-      <button title="斜体" aria-label="斜体" onclick={() => { editor?.toggleItalic(); formatMenuOpen = false; }}><Italic size={16} /></button>
-      <button title="删除线" aria-label="删除线" onclick={() => { editor?.toggleStrike(); formatMenuOpen = false; }}><Strikethrough size={16} /></button>
-      <button title="行内代码" aria-label="行内代码" onclick={() => { editor?.toggleCode(); formatMenuOpen = false; }}><Code size={16} /></button>
-    </div>
-  {/if}
-
   <footer class="quick-capture-toolbar">
-    <button class="quick-capture-tool" title="插入标签" aria-label="插入标签" onclick={() => editor?.insertText('#')}><Hash size={27} strokeWidth={1.55} /></button>
-    <button class="quick-capture-tool" title="插入图片" aria-label="插入图片" disabled={imageInputBusy} onclick={() => void chooseImage()}><ImageIcon size={23} strokeWidth={1.65} /></button>
-    <span class="quick-capture-divider" aria-hidden="true"></span>
-    <button class:active={formatMenuOpen} class="quick-capture-tool" title="文字格式" aria-label="文字格式" aria-expanded={formatMenuOpen} onclick={toggleFormatMenu}><Type size={25} strokeWidth={1.55} /></button>
-    <button class="quick-capture-tool" title="无序列表" aria-label="无序列表" onclick={() => editor?.toggleBulletList()}><List size={25} strokeWidth={1.55} /></button>
-    <button class="quick-capture-tool" title="有序列表" aria-label="有序列表" onclick={() => editor?.toggleOrderedList()}><ListOrdered size={25} strokeWidth={1.55} /></button>
+    <QuickNoteTools {text} bind:expanded={formatMenuOpen} groupId="quick-capture-formats"
+      imageBusy={imageInputBusy} onImage={() => void chooseImage()} onFormat={(format) => formats[format]()} />
     <button class="quick-capture-send" title="发送" aria-label="发送" disabled={!draft.trim() || submitting} onclick={() => void submit()}>
       <Send size={25} fill="currentColor" strokeWidth={1.4} />
     </button>

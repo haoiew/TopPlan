@@ -1,7 +1,7 @@
 import { isolateHistory } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
 import { EditorState, type ChangeSpec, type Range } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { Decoration, EditorView, layer, RectangleMarker, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { openExternalUrl } from './tauriClient';
 import { parseMarkdownImageDestination, serializeMarkdownImageDestination, toggleTaskCheckboxAtLine, topplanVisualIndentLines } from './markdownView';
 import type { ImageReference } from '../types';
@@ -50,6 +50,143 @@ export function planChapters(state: EditorState, tree: ReturnType<typeof syntaxT
   return chapters;
 }
 
+export function planListPrefix(text: string) {
+  const match = /^([ \t]*)([-+*]|\d+[.)])([ \t]+|$)(?:\[([ xX])\](?:[ \t]+|$))?/.exec(text);
+  if (!match) return null;
+  const [, indent, marker, spacing, task] = match;
+  const markdownNumber = /^(\d+)([.)])$/.exec(marker);
+  const taskNumber = task !== undefined && !markdownNumber
+    ? /^(\d+)([.、．)])[ \t]+/.exec(text.slice(match[0].length)) : null;
+  const number = markdownNumber ?? taskNumber;
+  const numberFrom = taskNumber ? match[0].length : indent.length;
+  return {
+    indent: indent.length, marker, markerEnd: indent.length + marker.length + Math.max(1, spacing.length),
+    contentFrom: match[0].length + (taskNumber?.[0].length ?? 0),
+    task: task !== undefined,
+    number: number ? { value: Number(number[1]), from: numberFrom, to: numberFrom + number[1].length, delimiter: number[2] } : null,
+  };
+}
+
+function planListItem(state: EditorState, line: ReturnType<EditorState['doc']['line']>) {
+  const start = line.from + (line.text.match(/^\s*/)?.[0].length ?? 0);
+  let node = syntaxTree(state).resolveInner(Math.min(start + 1, line.to), -1);
+  while (node.parent && node.name !== 'ListItem') node = node.parent;
+  return node.name === 'ListItem' && state.doc.lineAt(node.from).number === line.number ? node : null;
+}
+
+export function planListIndent(state: EditorState, lineNumber: number, direction: number): ChangeSpec[] | null {
+  const { doc } = state;
+  const line = doc.line(lineNumber);
+  const current = planListPrefix(line.text);
+  const item = planListItem(state, line);
+  if (!current || !item) return null;
+  let target = current.indent;
+  for (let number = lineNumber - 1; number >= 1; number--) {
+    const candidate = doc.line(number);
+    const previous = planListPrefix(candidate.text);
+    if (previous && planListItem(state, candidate)) {
+      if (direction > 0) {
+        if (previous.indent > current.indent) continue;
+        if (previous.indent === current.indent) target = previous.markerEnd;
+        break;
+      }
+      if (previous.indent < current.indent) {
+        target = previous.indent;
+        break;
+      }
+    } else if (direction > 0 && candidate.text.trim() && !/^[ \t]/.test(candidate.text)) {
+      break;
+    }
+  }
+  if (direction < 0 && target === current.indent) target = Math.max(0, current.indent - 2);
+  const delta = target - current.indent;
+  if (!delta) return [];
+  const changes: ChangeSpec[] = [];
+  for (let offset = lineNumber; offset <= doc.lineAt(item.to).number; offset++) {
+    const row = doc.line(offset);
+    if (!row.text.trim()) continue;
+    changes.push(delta > 0
+      ? {from: row.from, insert: ' '.repeat(delta)}
+      : {from: row.from, to: row.from + Math.min(-delta, row.text.match(/^[ \t]*/)?.[0].length ?? 0)});
+  }
+  return changes;
+}
+
+/** Numbered task labels are literal Markdown text and can continue across commentary. */
+export function planTaskNumberLines(state: EditorState, start: number) {
+  const {doc} = state;
+  const first = planListPrefix(doc.line(start).text);
+  if (!first?.task || !first.number || /^\d/.test(first.marker)) return [];
+  const rows = [];
+  for (let index = start; index <= doc.lines; index++) {
+    const line = doc.line(index);
+    if (/^\s*#{1,6}(?:\s|$)/.test(line.text)) break;
+    const item = planListPrefix(line.text);
+    if (!item || !planListItem(state, line) || item.indent > first.indent) continue;
+    if (item.indent < first.indent || !item.task || !item.number || /^\d/.test(item.marker)) break;
+    if (index !== start && item.number.value === 1) break;
+    rows.push({ line, item, number: item.number });
+  }
+  return rows;
+}
+
+export function restartPlanNumbering(state: EditorState, lineNumber: number): ChangeSpec[] {
+  const line = state.doc.line(lineNumber);
+  const prefix = planListPrefix(line.text);
+  if (!prefix?.number) return [];
+  if (!/^\d/.test(prefix.marker)) {
+    return planTaskNumberLines(state, lineNumber).map(({line, number}, i) => ({
+      from: line.from + number.from, to: line.from + number.to, insert: String(i + 1),
+    }));
+  }
+  const node = planListItem(state, line);
+  if (node?.parent?.name !== 'OrderedList') return [];
+  // A different list delimiter opens a new CommonMark list inside an existing sequence.
+  const delimiter = node.prevSibling ? (prefix.number.delimiter === '.' ? ')' : '.') : prefix.number.delimiter;
+  const changes: ChangeSpec[] = [];
+  let count = 1;
+  for (let sibling: typeof node | null = node; sibling; sibling = sibling.nextSibling) {
+    const row = state.doc.lineAt(sibling.from);
+    const number = planListPrefix(row.text)?.number;
+    if (!number) continue;
+    changes.push({from: row.from + number.from, to: row.from + number.to + 1, insert: (count++) + delimiter});
+  }
+  return changes;
+}
+
+export const planReadingSelection = layer({
+  above: false,
+  class: 'plan-reading-selection',
+  update: (update) => update.selectionSet || update.docChanged || update.geometryChanged || update.viewportChanged,
+  markers(view) {
+    const range = view.state.selection.main;
+    if (range.empty) return [];
+    const className = 'cm-selectionBackground';
+    const original = RectangleMarker.forRange(view, className, range);
+    const start = view.state.doc.lineAt(range.from);
+    const end = view.state.doc.lineAt(range.to);
+    const origin = view.scrollDOM.getBoundingClientRect();
+    const baseLeft = origin.left - view.scrollDOM.scrollLeft * view.scaleX;
+    const baseTop = origin.top - view.scrollDOM.scrollTop * view.scaleY;
+    const bodyLeft = view.contentDOM.getBoundingClientRect().left - baseLeft;
+    const crossesLines = start.number !== end.number;
+    const startCoords = view.coordsAtPos(range.from, 1);
+    let wrapLeft = bodyLeft;
+    if (!crossesLines && startCoords && original.length > 1) {
+      const { node } = view.domAtPos(range.from);
+      const row = (node instanceof Element ? node : node.parentElement)?.closest('.cm-line');
+      if (row) wrapLeft = bodyLeft + (parseFloat(getComputedStyle(row).paddingLeft) || 0) * view.scaleX;
+    }
+    return original.map((rect) => {
+      if (rect.width === null) return rect;
+      const edge = crossesLines && Math.abs(rect.left - bodyLeft) < 1 ? bodyLeft - 3 * view.scaleX : rect.left;
+      const continuation = !crossesLines && startCoords && rect.top > startCoords.top - baseTop + 1;
+      const left = continuation ? Math.max(edge, wrapLeft - 2 * view.scaleX) : edge;
+      return new RectangleMarker(className, left, rect.top, Math.max(0, rect.width + rect.left - left), rect.height);
+    });
+  },
+});
+
 class Rule extends WidgetType {
   toDOM() {
     const node = document.createElement('span');
@@ -60,16 +197,16 @@ class Rule extends WidgetType {
 }
 
 class ListBullet extends WidgetType {
+  constructor(readonly depth: number) { super(); }
+  eq(other: ListBullet) { return other.depth === this.depth; }
   toDOM() {
     const bullet = document.createElement('span');
     bullet.className = 'plan-list-marker';
-    bullet.textContent = '•';
+    bullet.textContent = ['•', '◦', '–'][this.depth % 3];
     bullet.setAttribute('aria-hidden', 'true');
     return bullet;
   }
 }
-
-const LIST_BULLET = new ListBullet();
 
 class TaskBox extends WidgetType {
   constructor(readonly at: number, readonly checked: boolean, readonly label: string) { super(); }
@@ -304,14 +441,18 @@ export function planFormatting(display: PlanDisplay) {
             hide(from, to, new Rule());
           } else if (name === 'ListMark' && !node.parent?.getChild('Task') && !reveal(from, to)) {
             const ordered = node.parent?.parent?.name === 'OrderedList';
+            let depth = 0;
+            for (let list = node.parent?.parent?.parent; list; list = list.parent) {
+              if (list.name === 'OrderedList' || list.name === 'BulletList') depth++;
+            }
             const width = ordered ? to - from + 1 : 2;
             addLine(line.from, 'plan-list-item', {
-              style: '--list-marker:' + width + 'ch;--list-indent:' + (from - line.from) * 0.48 + 'em',
+              style: '--list-marker:' + width + 'ch;--list-indent:' + depth * 1.12 + 'em',
             });
             const end = to + (doc.sliceString(to, to + 1) === ' ' ? 1 : 0);
             const indentFrom = /^\s*$/.test(doc.sliceString(line.from, from)) ? line.from : from;
-            hide(indentFrom, ordered ? from : end, ordered ? undefined : LIST_BULLET);
-            if (ordered) style(from, end, 'plan-list-marker');
+            hide(indentFrom, ordered ? from : end, ordered ? undefined : new ListBullet(depth));
+            if (ordered) markOrdinal(from, end, 'plan-list-marker');
           } else if (name === 'Escape' && !reveal(from, to)) {
             // A Windows network path can start with two literal backslashes.
             // Keep that prefix, while still interpreting Markdown escapes in the share and filename.
@@ -328,7 +469,7 @@ export function planFormatting(display: PlanDisplay) {
               const offset = start - line.from;
               addLine(line.from, 'plan-task' + (checked ? ' plan-done' : ''),
                 {style: '--task-number:' + (number ? number.trimEnd().length + 0.7 : 0) + 'ch;--task-indent:' + offset * 0.45 + 'em'});
-              if (number) style(end, end + number.length, 'plan-task-number');
+              if (number) markOrdinal(end, end + number.length, 'plan-task-number');
               hide(start, end, new TaskBox(from + 1, checked, label));
             }
           } else if (name === 'StrongEmphasis' || name === 'Emphasis' || name === 'Strikethrough') {
@@ -383,6 +524,9 @@ export function planFormatting(display: PlanDisplay) {
       }
       function marksForLink(from: number, to: number, href: string) {
         if (from < to) marks.push(Decoration.mark({attributes: {'data-plan-href': href, title: href}}).range(from, to));
+      }
+      function markOrdinal(from: number, to: number, className: string) {
+        marks.push(Decoration.mark({class: className, attributes: {'data-plan-ordinal': ''}}).range(from, to));
       }
       return Decoration.set(marks, true);
     }

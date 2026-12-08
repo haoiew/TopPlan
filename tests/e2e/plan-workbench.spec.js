@@ -78,7 +78,7 @@ test('checklist separates its rows and plan navigation preserves a notes draft',
   const today = new Date();
   const date = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
   await page.evaluate(date => window.__TOPPLAN_TEST__.setQuickNotesDocument(date, '## 08:30\n原来的笔记'), date);
-  const editor = page.locator('.qn-composer-editor-host .ProseMirror');
+  const editor = page.locator('.qn-source-editor .cm-content');
   await page.locator('.qn-draft-placeholder').click();
   await editor.fill('未提交的草稿');
   await page.getByRole('button', {name: '去计划'}).click();
@@ -114,7 +114,8 @@ test('reading formats lists and command escapes without rewriting Markdown', asy
   ].join('\n');
   await openPlan(page, before);
   const reader = page.locator('.plan-editor .cm-content');
-  await expect(reader.locator('.plan-list-marker', {hasText: '•'})).toHaveCount(2);
+  await expect(reader.locator('.plan-list-marker', {hasText: '•'})).toHaveCount(1);
+  await expect(reader.locator('.plan-list-marker', {hasText: '◦'})).toHaveCount(1);
   await expect(reader.locator('.plan-list-marker', {hasText: '8.'})).toHaveCount(1);
   await expect(reader.locator('.plan-list-item', {hasText: '公盘路径'})).toContainText(String.raw`公盘路径：\\192.0.2.10\Public`);
   await expect(reader).toContainText('bash run_1980_1987.sh');
@@ -134,7 +135,7 @@ test('a wrapped selection stays inside both reading layouts and starts at the se
     await page.keyboard.press('Control+Home');
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Control+Shift+End');
-    await expect(page.locator('.plan-editor .cm-selectionBackground').first()).toBeVisible();
+    await expect(page.locator('.plan-reading-selection .cm-selectionBackground').first()).toBeVisible();
     const measured = await page.locator('.plan-editor').evaluate(el => {
       const body = el.querySelector('.cm-content');
       const line = body.querySelector('.cm-line');
@@ -145,7 +146,7 @@ test('a wrapped selection stays inside both reading layouts and starts at the se
         left: body.getBoundingClientRect().left,
         right: body.getBoundingClientRect().right,
         firstCharRight: firstChar.getBoundingClientRect().right,
-        selection: [...el.querySelectorAll('.cm-selectionBackground')].map(block => ({
+        selection: [...el.querySelectorAll('.plan-reading-selection .cm-selectionBackground')].map(block => ({
           left: block.getBoundingClientRect().left,
           right: block.getBoundingClientRect().right,
         })),
@@ -153,8 +154,81 @@ test('a wrapped selection stays inside both reading layouts and starts at the se
     });
     expect(measured.selection.length).toBeGreaterThan(1);
     expect(measured.selection[0].left).toBeCloseTo(measured.firstCharRight, 0);
-    expect(measured.selection.every(rect => rect.left >= measured.left - 1 && rect.right <= measured.right + 1)).toBe(true);
+    expect(measured.selection.every(rect => rect.left >= measured.left - 4 && rect.right <= measured.right + 1)).toBe(true);
+    expect(measured.selection.some(rect => rect.left < measured.left - 1)).toBe(true);
   }
+});
+
+test('right-click restarts a numbered task sequence without rewriting earlier rows', async ({page}) => {
+  await openPlan(page, '- [x] 3. 前一项\n\n正文说明\n\n- [ ] 4. 当前项\n\n---\n\n- [ ] 5. 后一项\n\n## 另一组\n\n- [ ] 6. 其他事项\n');
+  await page.locator('.plan-task-number').filter({hasText: '4.'}).click({button: 'right'});
+  await page.getByRole('button', {name: '从此处重新编号'}).click();
+  expect(await content(page)).toBe('- [x] 3. 前一项\n\n正文说明\n\n- [ ] 1. 当前项\n\n---\n\n- [ ] 2. 后一项\n\n## 另一组\n\n- [ ] 6. 其他事项\n');
+});
+
+test('restarting ordinary ordered Markdown creates a new numbering sequence', async ({page}) => {
+  await openPlan(page, '1. 前一项\n2. 当前项\n3. 后一项\n');
+  await page.locator('[data-plan-ordinal]').filter({hasText: '2.'}).click({button: 'right'});
+  await page.getByRole('button', {name: '从此处重新编号'}).click();
+  expect(await content(page)).toBe('1. 前一项\n1) 当前项\n2) 后一项\n');
+});
+
+test('Enter continues numbered tasks and Tab keeps list items in valid Markdown', async ({page}) => {
+  await openPlan(page, '- [x] 4. 已完成\n- [ ] 5. 后一项\n');
+  await page.locator('.plan-editor .cm-content').focus();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => content(page)).toBe('- [x] 4. 已完成\n- [ ] 5. \n- [ ] 6. 后一项\n');
+
+  await openPlan(page, '- 上一级\n- 中间项\n- 当前项');
+  await page.locator('.plan-editor .cm-content').focus();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect.poll(() => content(page)).toBe('- 上一级\n  - 中间项\n- 当前项');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Tab');
+  await expect.poll(() => content(page)).toBe('- 上一级\n  - 中间项\n  - 当前项');
+  await page.keyboard.press('Tab');
+  await expect.poll(() => content(page)).toBe('- 上一级\n  - 中间项\n    - 当前项');
+  await expect(page.locator('.plan-list-marker')).toHaveText(['•', '◦', '–']);
+});
+
+test('wrapping a selection within a task leaves the checkbox gutter clear', async ({page}) => {
+  await page.setViewportSize({width: 420, height: 640});
+  await openPlan(page, '- [ ] 1. ' + '水动力模型验证项目文件夹与规范条件。'.repeat(5) + '\n- [ ] 海图校核');
+  const task = page.locator('.cm-line.plan-task').first();
+  const sample = await task.evaluate(element => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node && !node.textContent.includes('水动力模型')) node = walker.nextNode();
+    const rows = new Map();
+    for (let i = 0; i < node.length; i++) {
+      const range = document.createRange();
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      const rect = range.getBoundingClientRect();
+      const y = (rect.top + rect.bottom) / 2;
+      const points = rows.get(y) ?? [];
+      points.push({x: rect.left + rect.width / 2, y});
+      rows.set(y, points);
+    }
+    const lines = [...rows.values()];
+    const textEdge = element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft);
+    return {start: lines[1][2], end: lines[2][5], textEdge};
+  });
+  await page.mouse.move(sample.start.x, sample.start.y);
+  await page.mouse.down();
+  await page.mouse.move(sample.end.x, sample.end.y, {steps: 10});
+  await page.mouse.up();
+  const selection = page.locator('.plan-reading-selection .cm-selectionBackground');
+  await expect(selection.first()).toBeVisible();
+  const starts = await selection.evaluateAll(rects => rects.map(rect => rect.getBoundingClientRect().left));
+  expect(starts.length).toBeGreaterThan(1);
+  expect(Math.min(...starts)).toBeGreaterThanOrEqual(sample.textEdge - 3);
 });
 
 test('a fenced separator stays inside the same quick-note record', async ({page}) => {

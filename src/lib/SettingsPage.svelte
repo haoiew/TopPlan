@@ -37,7 +37,7 @@
   export let setMiniBackgroundColor: (color: string) => void;
   export let chooseQuickNotesFolder: () => void;
 
-  const MINI_BACKGROUND_PRESETS = ['#ffffff', '#f7fbff', '#f4fbf2', '#fff8ec', '#fff6fa', '#f6f3ff'];
+  const MINI_BACKGROUND_PRESETS = ['#ffffff', '#f7fbff', '#f4fbf2', '#fff8ec', '#fff6fa', '#f6f3ff', '#edf8f8'];
   const MINI_COLOR_CHANNELS: Array<{ key: 'r' | 'g' | 'b'; label: string }> = [
     { key: 'r', label: 'R' },
     { key: 'g', label: 'G' },
@@ -288,10 +288,12 @@
           <form class="settings-workspace-field" onsubmit={(event) => { event.preventDefault(); applyWorkspace(workspaceDraft); }}>
             <label for="settings-workspace-path" class="setting-label">{text.workspaceDirectory}</label>
             <div class="settings-workspace-controls">
-              <input id="settings-workspace-path" class="setting-text" bind:value={workspaceDraft}
-                spellcheck="false" autocomplete="off" placeholder={text.workspaceDirectoryHint} disabled={workspacePending} />
-              <button type="button" class="icon-button" title={text.chooseAnotherFolder} aria-label={text.chooseAnotherFolder}
-                disabled={workspacePending} onclick={chooseWorkspace}><FolderOpen size={16} /></button>
+              <div class="setting-path-row settings-workspace-path">
+                <input id="settings-workspace-path" class="setting-text" bind:value={workspaceDraft}
+                  spellcheck="false" autocomplete="off" placeholder={text.workspaceDirectoryHint} disabled={workspacePending} />
+                <button type="button" class="icon-button" title={text.chooseAnotherFolder} aria-label={text.chooseAnotherFolder}
+                  disabled={workspacePending} onclick={chooseWorkspace}><FolderOpen size={16} /></button>
+              </div>
               <button type="submit" class="setting-command" disabled={workspacePending || !workspaceDraft.trim() || workspaceDraft === (workspaceRoot ?? '')}>
                 {workspacePending ? text.workspaceSwitching : text.planApply}
               </button>
@@ -330,6 +332,8 @@
         </section>
 
       {:else if activeTab === 'appearance'}
+        <div class="settings-appearance-layout">
+          <div class="settings-appearance-controls">
         <section class="settings-section">
           <div class="settings-section-heading">
             <h3>{text.settingsAppearanceSection}</h3>
@@ -399,18 +403,6 @@
           </div>
           </div>
           </div>
-          <div class="settings-mini-preview" role="img" aria-label={text.settingsMiniPreview}
-            style:--mini-preview-color={settings.miniNote.backgroundColor}
-            style:--mini-preview-opacity={settings.miniNote.opacity}>
-            <div class="settings-preview-note" aria-hidden="true">
-              <div class="settings-preview-note-head"><span></span><Pencil size={12}/><Pin size={12}/><X size={13}/></div>
-              <div class="settings-preview-note-body">
-                <strong>{text.settingsMiniPreview}</strong>
-                <span><SquareCheck size={14}/>{text.previewCompletedTask}</span>
-                <span><Square size={14}/>{text.previewPendingTask}</span>
-              </div>
-            </div>
-          </div>
           {#if miniColorPickerOpen}
             <div class="mini-color-popover" role="dialog" aria-label={text.miniCustomColor}>
               <button
@@ -462,6 +454,20 @@
             </div>
           {/if}
         </section>
+          </div>
+          <div class="settings-mini-preview" role="img" aria-label={text.settingsMiniPreview}
+            style:--mini-preview-color={settings.miniNote.backgroundColor}
+            style:--mini-preview-opacity={settings.miniNote.opacity}>
+            <div class="settings-preview-note" aria-hidden="true">
+              <div class="settings-preview-note-head"><span></span><Pencil size={12}/><Pin size={12}/><X size={13}/></div>
+              <div class="settings-preview-note-body">
+                <strong>{text.settingsMiniPreview}</strong>
+                <span><SquareCheck size={14}/>{text.previewCompletedTask}</span>
+                <span><Square size={14}/>{text.previewPendingTask}</span>
+              </div>
+            </div>
+          </div>
+        </div>
       {:else if activeTab === 'quickNotes'}
         <section class="settings-section">
           <div class="settings-section-heading">

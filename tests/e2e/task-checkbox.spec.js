@@ -478,9 +478,10 @@ test('settings opens separately with left navigation and a plain parameters area
   await expect(settings.getByRole('button', {name: '应用', exact: true})).toBeDisabled();
   const fieldSurface = async locator => locator.evaluate(el => {
     const style = getComputedStyle(el);
-    return [style.borderColor, style.borderRadius, style.backgroundColor, style.boxShadow];
+    return [style.borderColor, style.borderRadius, style.backgroundColor, style.boxShadow, style.height];
   });
-  const workspaceSurface = await fieldSurface(settings.getByLabel('数据目录', {exact: true}));
+  const workspaceSurface = await fieldSurface(settings.locator('.settings-workspace-path'));
+  expect(await fieldSurface(settings.getByRole('button', {name: '应用', exact: true}))).toEqual(workspaceSurface);
   await settings.getByLabel('数据目录', {exact: true}).fill('D:/Plans');
   await expect(settings.getByRole('button', {name: '应用', exact: true})).toBeEnabled();
   await settings.getByLabel('启动后打开', {exact: true}).selectOption('quickNotes');
@@ -489,6 +490,30 @@ test('settings opens separately with left navigation and a plain parameters area
   await settings.getByRole('slider', {name: '便签透明度'}).fill('40');
   await expect(settings.locator('.mini-opacity-row strong')).toHaveText('40%');
   await expect(settings.locator('.settings-mini-preview > div')).toHaveCSS('opacity', '0.4');
+  const controls = await settings.locator('.settings-appearance-controls').boundingBox();
+  await expect(settings.locator('.settings-mini-preview')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(settings.locator('.settings-mini-preview')).toHaveCSS('background-image', 'none');
+  const preview = await settings.locator('.settings-preview-note').boundingBox();
+  expect(preview.x).toBeGreaterThanOrEqual(controls.x + controls.width);
+  expect(preview.y).toBeCloseTo(controls.y);
+  expect(preview.height).toBeCloseTo(controls.height);
+  const headingBaseline = await settings.getByRole('heading', {name: '语言与界面'}).evaluate(element => {
+    const baseline = document.createElement('span');
+    baseline.style.display = 'inline-block';
+    element.append(baseline);
+    const y = baseline.getBoundingClientRect().bottom;
+    baseline.remove();
+    return y;
+  });
+  const previewGrip = await settings.locator('.settings-preview-note-head > span').boundingBox();
+  expect(Math.abs(headingBaseline - (previewGrip.y + previewGrip.height / 2))).toBeLessThan(2);
+  const slider = await settings.getByRole('slider', {name: '便签透明度'}).boundingBox();
+  const palette = await settings.getByRole('group', {name: '便签背景色'}).boundingBox();
+  expect(palette.x).toBeCloseTo(slider.x);
+  expect(palette.width).toBeCloseTo(slider.width);
+  await expect(settings.locator('.mini-color-preset')).toHaveCount(7);
+  await settings.getByRole('button', {name: '便签背景色 #edf8f8'}).click();
+  await expect(settings.locator('.settings-preview-note')).toHaveCSS('background-color', 'rgb(237, 248, 248)');
   await settings.getByRole('button', {name: '随手记', exact: true}).click();
   expect(await fieldSurface(settings.locator('.setting-path-row'))).toEqual(workspaceSurface);
   expect(await fieldSurface(settings.locator('.hotkey-capture'))).toEqual(workspaceSurface);
@@ -500,7 +525,7 @@ test('settings opens separately with left navigation and a plain parameters area
   const prompt = settings.getByLabel('润色提示词', {exact: true});
   await expect(prompt).toHaveCSS('resize', 'none');
   for (const field of [settings.getByLabel('服务', {exact: true}), settings.locator('.setting-key-row'), settings.locator('.settings-image-limit input'), prompt]) {
-    expect(await fieldSurface(field)).toEqual(workspaceSurface);
+    expect((await fieldSurface(field)).slice(0, 4)).toEqual(workspaceSurface.slice(0, 4));
   }
   const compactHeight = (await prompt.boundingBox()).height;
   await settings.getByRole('button', {name: '展开编辑', exact: true}).first().click();
