@@ -2,7 +2,7 @@
 
 调研日期：2026-07-21
 
-## 结论
+## 2026-07-21 调研结论
 
 目前没有发现一个同时满足以下条件的现成方案：开源、维护成熟、可直接接入 Tauri 2、能在 Windows WebView2 的可调整大小半透明窗口中可靠整窗穿透、又能保留一个独立可点击控制按钮。
 
@@ -16,13 +16,13 @@
 
 后台原生测试已覆盖双便签、连续两轮启用/关闭、全局状态同步、控制窗数量和尺寸，以及 `WindowFromPoint` 在启用后命中背后应用、关闭后重新命中便签本身。因此本文下方的候选方案仍作为能力边界调研保留，但迁移 Electron、色键窗口或维护 WRY 分支不再是当前推荐动作。
 
-## TopPlan 当前技术基线
+## 当时的技术基线与复现条件
 
-TopPlan 当前锁定 Tauri 2.11.5、Tao 0.35.3 和 WRY 0.55.1。Tauri 的窗口 API 最终委托给 Tao；Tao 在 Windows 上只对其窗口 HWND 切换 `WS_EX_TRANSPARENT | WS_EX_LAYERED`。[Tauri API](https://docs.rs/tauri/2.11.5/tauri/window/struct.Window.html#method.set_ignore_cursor_events) [Tao 0.35.3 Windows 源码](https://docs.rs/crate/tao/0.35.3/source/src/platform_impl/windows/window_state.rs)
+调研时使用 Tauri 2.11.5、Tao 0.35.3 和 WRY 0.55.1。Tauri 的窗口 API 最终委托给 Tao。Tao 在 Windows 上对自己的窗口 HWND 切换 `WS_EX_TRANSPARENT | WS_EX_LAYERED`。[Tauri API](https://docs.rs/tauri/2.11.5/tauri/window/struct.Window.html#method.set_ignore_cursor_events) [Tao 0.35.3 Windows 源码](https://docs.rs/crate/tao/0.35.3/source/src/platform_impl/windows/window_state.rs)
 
 TopPlan 已进一步枚举 WebView2 子 HWND，保存原始扩展样式，并在开启穿透时给子窗口增加 `WS_EX_TRANSPARENT`、关闭时恢复基线。这个方向与近期合并到 YUI 项目的修复基本一致；YUI 的后续修复也特别说明，不能直接清除 WebView2 渲染窗口原生携带的透明位，否则会导致 DirectComposition 表面空白。[YUI PR #238](https://github.com/yw0nam/YUI/pull/238)
 
-由于 TopPlan 在采用这条路径后仍出现“内容可勾选/滚动、背后程序不可点击”，说明问题已经不是前端蒙版或普通 DOM 事件，而是当前 WebView2 原生窗口树、合成宿主或样式应用时机与这一通用补丁不完全匹配。
+最初只修改首次枚举到的子窗口时，曾出现「便签内容可勾选或滚动，背后的程序不可点击」。这一症状把排查范围缩小到了 WebView2 原生窗口树和样式应用时机。后续实施结果见上节。
 
 ## 候选方案评估
 
@@ -37,7 +37,7 @@ TopPlan 已进一步枚举 WebView2 子 HWND，保存原始扩展样式，并在
 | Wails | Wails v3 当前源码已经有 `IgnoreMouseEvents` 和 `WebView2CompositionHosting`，但 v3 最新发布线仍是 alpha；稳定的 v2 没有同等组合能力。[Wails 源码](https://github.com/wailsapp/wails/blob/master/v3/pkg/application/webview_window_windows.go) [Wails v3 tags](https://github.com/wailsapp/wails/tags) | 需要把 Rust 后端迁移到 Go，并承担 alpha 框架风险，不适合作为本次缺陷修复。可作为架构参考。 |
 | Electron | 官方 `BrowserWindow.setIgnoreMouseEvents(ignore, { forward })` 已产品化多年；Windows 实现直接在 Chromium accelerated widget 上切换 `WS_EX_TRANSPARENT | WS_EX_LAYERED`，并支持继续向 Chromium 转发鼠标移动。[Electron API](https://www.electronjs.org/docs/latest/api/browser-window#winsetignoremouseeventsignore-options) [Electron Windows 源码](https://github.com/electron/electron/blob/main/shell/browser/native_window_views.cc) | 开源成熟度最高、功能最接近需求，但意味着从 Tauri 迁移到 Electron，包体和内存也会明显增加。 |
 
-## 推荐决策
+## 早期候选实施顺序
 
 ### 保留 Tauri：推荐顺序
 
@@ -48,7 +48,7 @@ TopPlan 已进一步枚举 WebView2 子 HWND，保存原始扩展样式，并在
 
 不建议继续安装或叠加 `tauri-plugin-penetrable`、`tauri-plugin-polygon`。前者没有处理 WebView2 子窗口，后者只是用全局鼠标钩子驱动同一个 Tauri API；它们不会消除当前根因，反而会增加输入状态失锁和按钮失效的可能性。
 
-## 后台测试计划
+## 当时拟定的验证场景
 
 以下测试不接管用户鼠标：
 
@@ -59,6 +59,6 @@ TopPlan 已进一步枚举 WebView2 子 HWND，保存原始扩展样式，并在
 5. 自动验证关闭穿透后全部原始样式恢复、编辑和拖动重新可用，且不会残留不可点击顶栏。
 6. 最后一项跨进程真实点击只能由用户手动验收：在便签背后放置一个明确可点击目标，开启穿透后由用户点击并确认底层应用收到事件；Codex 只读取日志和结果，不控制鼠标。
 
-## 最终判断
+## 候选方案在调研时的边界
 
 “现成开源”方案有，但“成熟且可直接解决 TopPlan 当前问题”的方案没有。最接近即插即用的两个 Tauri 插件都没有越过当前故障的技术边界；真正成熟的是 Electron 的完整实现，真正适合留在 WebView2 架构内的是 CompositionController，但它尚未成为当前 Tauri/WRY 的稳定能力。

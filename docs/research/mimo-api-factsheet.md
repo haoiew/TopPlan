@@ -1,5 +1,7 @@
 # Xiaomi MiMo API — Official Documentation Fact Sheet
 
+Historical provider research from the v0.4.0 development cycle. For TopPlan's current provider selection and configuration, see the [Quick Notes implementation guide](../design/quick-notes-design.md#ai-整理与数据边界).
+
 > Researched from the official docs at `mimo.mi.com` (raw markdown served under `https://mimo.mi.com/static/docs/...`, indexed by `https://mimo.mi.com/llms.txt`). All facts below are quoted from those pages; the raw .md files were fetched directly on this research date. Anything not stated in the docs is marked **not documented**.
 
 ## 1. API base URL and chat completion endpoint

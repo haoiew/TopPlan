@@ -7,9 +7,11 @@ English | [简体中文](README.zh-CN.md)
 
 TopPlan is an open-source, local-first daily planner and Markdown task manager for today's plan, quick work notes, and visible desktop reminders. It keeps planning lightweight: no account, no cloud dependency, and no project-management setup before you can start writing.
 
-![TopPlan showing a daily plan and work log in split view](docs/assets/topplan-overview.png)
-
 **[Download the latest release](https://github.com/haoiew/TopPlan/releases/latest)**
+
+![TopPlan planner with the outline on the left and paragraph source on the right](docs/assets/topplan-plan-workspace.png)
+
+The outline follows Markdown headings. Open **Compare** to see the source and line number for the selected paragraph while you stay in Reading view.
 
 ## Why TopPlan
 
@@ -24,12 +26,16 @@ Many productivity tools are built around projects, teams, and databases. TopPlan
 
 - Daily planning with `TopPlan.md` or workday files named `YYYY-MM-DD.md`.
 - Workday-aware rollover for unfinished tasks, including Chinese statutory holidays and adjusted workdays.
-- Rich-text and source Markdown editing with task lists, timestamps, links, code blocks, and local images.
-- Parent-child task completion, visual indentation, and two-document split editing.
+- Reading and source editing share a document, selection, and undo history. The outline is editable, and paragraph comparison opens on demand.
+- Task lists with parent-child completion, ordered-list restart, timestamps, links, code blocks, local images, and two-document split editing.
 - Frameless always-on-top window controls for minimizing, maximizing/restoring, and hiding, plus mini notes, opacity controls, and optional mouse click-through.
-- Quick notes: collect scattered thoughts into per-day local Markdown files (entries separated by time headings, with pasted images), browse by day/week/month in a masonry layout, search, and edit in place.
-- Optional LLM integration with any OpenAI-compatible API (default model `mimo-v2.5`, configurable base URL and API key) to polish daily notes, summarize a day/week/month range, and export the result as a formal Markdown document.
-- Local image indexing and cleanup; note and plan content stays local by default and is only sent to the API service you configure when you actively use AI summarization (images included per your setting).
+- Quick notes capture text and pasted images, browse by day, week, or month, and support search and inline editing. The `Alt+N` capture window saves its draft when it loses focus.
+- Optional AI highlights and export use OpenCode Go by default, with automatic selection from available free models. A custom OpenAI-compatible service can also be configured.
+- A separate Settings window includes a live preview for sticky-note color and opacity.
+
+![Quick Notes showing a regular note and a checklist with progress](docs/assets/topplan-quick-notes.png)
+
+The composer switches between Markdown editing and rendered preview. Saved checklist notes show their completion count beside the title, while regular notes keep the text and time in view.
 
 ## Quick Start
 
@@ -37,6 +43,7 @@ Many productivity tools are built around projects, teams, and databases. TopPlan
 2. Select a local folder for your Markdown plan files on first launch.
 3. Edit `TopPlan.md`, or enable workday files and start with today's plan.
 4. Open an important file as a mini note when it should remain visible on the desktop.
+5. Select **Go to Quick Notes** or press `Alt+N` to capture a note from any app.
 
 The current release supports 64-bit Windows 10 and later. Microsoft Edge WebView2 Runtime is required and is already included with most current installations. The installer is unsigned, so the system may display an unknown publisher warning.
 
@@ -49,7 +56,7 @@ TopPlan stays deliberately narrow: today's work should be visible, recording sho
 - The first launch asks for a local data folder; TopPlan does not require an account or cloud service.
 - Existing Markdown files are used directly and are not migrated into a database.
 - Quick notes live in the workspace `QuickNotes/` folder (configurable) with AI polished/summary versions under its `ai/` subfolder.
-- AI features activate only after you enter an API key in Settings: the key is stored in plain text in the local app config directory, and when you run a polish/summary, the selected range's text (and images by default) is sent to the API service you configured — choose your provider and model deliberately.
+- AI requires an API key. Settings stores the key in plain text in the local app config directory. Starting a polish or summary sends the selected notes to your configured provider, along with supported images when image sending is enabled.
 - `.topplan/image-index.json` is a rebuildable local image index, not source data; AI usage statistics (`ai-usage.json`) live in the app config directory and are also rebuildable auxiliary data.
 - The repository ignores local application data and personal Markdown files stored at the repository root.
 
@@ -69,6 +76,8 @@ pnpm tauri build
 ```
 
 Desktop builds require Rust, Microsoft C++ Build Tools, and WebView2 on Windows. Do not install project dependencies into the Miniforge base environment.
+
+See the [planner design and validation notes](docs/design/topplan-workbench-review.md) and the [Quick Notes implementation guide](docs/design/quick-notes-design.md).
 
 ## Citation
 
