@@ -1,26 +1,17 @@
-# TopPlan - 本地优先的今日计划与记录工具
+# TopPlan — 本地优先的 Windows 日计划与 Markdown 任务管理器
 
 [English](README.md) | 简体中文
 
 [![最新版本](https://img.shields.io/github/v/release/haoiew/TopPlan?display_name=tag&sort=semver)](https://github.com/haoiew/TopPlan/releases/latest)
 [![许可证：CC BY 4.0](https://img.shields.io/github/license/haoiew/TopPlan)](LICENSE)
 
-TopPlan 是一款开源、本地优先的今日计划与 Markdown 任务记录工具，用来写下当天安排、快速记录工作进展，并让重要事项始终留在桌面视线内。它不需要账号、云服务或复杂的项目管理配置，打开即可开始记录。
+TopPlan 是开源的 Windows 日计划和 Markdown 任务管理工具。用它安排当天任务、随手记录工作进展，并通过桌面置顶便签保留重要事项。文件存放在你选择的本地目录，AI 整理按需使用。
 
-**[下载最新版本](https://github.com/haoiew/TopPlan/releases/latest)**
+**[下载 Windows 安装版](https://github.com/haoiew/TopPlan/releases/latest)** · [在 GitHub 上加星](https://github.com/haoiew/TopPlan)
 
-![TopPlan 计划工作台，左侧为章节目录，右侧为段落源码](docs/assets/topplan-plan-workspace.png)
+<img src="docs/assets/topplan-portrait-overview.png" alt="两个竖版 TopPlan 窗口，左边是计划阅读视图，右边是随手记" width="760">
 
-目录跟随 Markdown 标题。打开「对照」后，可以在阅读视图里看到选中段落的原文和行号。
-
-## 为什么选择 TopPlan
-
-许多效率工具围绕项目、团队和数据库设计。TopPlan 专注于更小但每天都会发生的事情：确定今天最重要的工作，在执行过程中保持可见，随时记录进展，并将未完成任务自然带入下一个工作日。
-
-- **开始足够快**：打开一个本地 Markdown 文件即可规划今天。
-- **本地优先、方便迁移**：`.md` 文件可由任意编辑器读取，始终由你掌控。
-- **常驻但不抢占工作空间**：可使用紧凑置顶窗口或不占任务栏的迷你便签。
-- **需要时再增加结构**：按需启用工作日文件、任务滚动、父子任务或双栏编辑。
+左侧是可直接编辑和勾选任务的计划阅读视图。右侧是随手记的输入区、任务清单和普通记录，清单标题旁显示完成进度。
 
 ## 核心特点
 
@@ -33,10 +24,6 @@ TopPlan 是一款开源、本地优先的今日计划与 Markdown 任务记录�
 - AI 整理默认接入 OpenCode Go，自动从可用的免费模型中选择。也可配置 OpenAI 兼容服务，整理结果可导出为 Markdown。
 - 独立设置窗口支持实时预览便签背景色和透明度。
 
-![随手记展示普通记录与带完成进度的任务清单](docs/assets/topplan-quick-notes.png)
-
-上方输入区可以切换 Markdown 编辑和渲染预览。下方的任务清单在标题旁显示完成进度，普通记录保留正文与时间。
-
 ## 快速开始
 
 1. 从 [GitHub Releases](https://github.com/haoiew/TopPlan/releases/latest) 下载并安装 TopPlan。
@@ -47,9 +34,10 @@ TopPlan 是一款开源、本地优先的今日计划与 Markdown 任务记录�
 
 当前版本支持 64 位 Windows 10 及更高版本。应用需要 Microsoft Edge WebView2 Runtime，大多数新版系统已自带该组件。安装包尚未进行代码签名，因此系统可能显示未知发布者提示。
 
-## 设计理念
+## 供脚本和智能体使用的 Markdown
 
-TopPlan 刻意保持聚焦：今天的工作应该持续可见，记录过程应该足够快速，文件的寿命也应该长于应用本身。Markdown 是长期保存格式，桌面应用只负责提供更专注的编辑体验和每日计划流程，不将内容锁定在专有数据模型中。
+- **计划**。在工作区写入 `TopPlan.md` 或 `2026-12-08.md` 这样的工作日文件。用 Markdown 标题生成目录，用 `- [ ]` 表示待办，`- [x]` 表示已完成。
+- **随手记**。默认路径为 `QuickNotes/YYYY-MM-DD.md`。条目从 `## HH:MM` 开始，条目间用围栏代码外独占一行的 `---` 分隔。详见[随手记文件格式](docs/design/quick-notes-design.md#文件和写入)。
 
 ## 数据与隐私
 
@@ -62,7 +50,7 @@ TopPlan 刻意保持聚焦：今天的工作应该持续可见，记录过程应
 
 ## 反馈与贡献
 
-欢迎通过 [GitHub Issues](https://github.com/haoiew/TopPlan/issues) 提交问题、功能建议和边界清晰的 Pull Request。如果 TopPlan 对你有帮助，可以 Star 仓库帮助更多人发现项目，并持续关注后续版本。
+欢迎通过 [GitHub Issues](https://github.com/haoiew/TopPlan/issues) 提交问题、功能建议和边界清晰的 Pull Request。
 
 ## 开发
 

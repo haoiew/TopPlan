@@ -1,12 +1,12 @@
 [package]
 name = "topplan"
 version = "0.5.0"
-description = "A local-first daily planner and Markdown task manager."
+description = "Local-first Windows daily planner and Markdown task manager with quick notes, desktop sticky notes, workday rollover, and optional AI summaries."
 authors = ["Haoiew"]
 license = "CC-BY-4.0"
 repository = "https://github.com/haoiew/TopPlan"
 homepage = "https://github.com/haoiew/TopPlan"
-keywords = ["windows", "planner", "markdown", "productivity", "tauri"]
+keywords = ["windows", "daily-planner", "markdown", "sticky-notes", "task-manager"]
 categories = ["gui"]
 edition = "2021"
 

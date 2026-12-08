@@ -1,26 +1,17 @@
-# TopPlan - Local-first Daily Planner
+# TopPlan — Local-first Windows Planner and Markdown Task Manager
 
 English | [简体中文](README.zh-CN.md)
 
 [![Latest release](https://img.shields.io/github/v/release/haoiew/TopPlan?display_name=tag&sort=semver)](https://github.com/haoiew/TopPlan/releases/latest)
 [![License: CC BY 4.0](https://img.shields.io/github/license/haoiew/TopPlan)](LICENSE)
 
-TopPlan is an open-source, local-first daily planner and Markdown task manager for today's plan, quick work notes, and visible desktop reminders. It keeps planning lightweight: no account, no cloud dependency, and no project-management setup before you can start writing.
+TopPlan is an open-source Windows daily planner and Markdown task manager. Plan your day, capture quick notes, and keep important tasks visible in always-on-top desktop sticky notes. Your files stay in a local folder you choose. AI summaries are optional.
 
-**[Download the latest release](https://github.com/haoiew/TopPlan/releases/latest)**
+**[Download for Windows](https://github.com/haoiew/TopPlan/releases/latest)** · [Star on GitHub](https://github.com/haoiew/TopPlan)
 
-![TopPlan planner with the outline on the left and paragraph source on the right](docs/assets/topplan-plan-workspace.png)
+<img src="docs/assets/topplan-portrait-overview.png" alt="Two portrait TopPlan windows, with the daily task list on the left and Quick Notes on the right" width="760">
 
-The outline follows Markdown headings. Open **Compare** to see the source and line number for the selected paragraph while you stay in Reading view.
-
-## Why TopPlan
-
-Many productivity tools are built around projects, teams, and databases. TopPlan is designed for a smaller, recurring job: decide what matters today, keep it visible while working, record progress, and carry unfinished tasks into the next workday.
-
-- **Fast to start**: open one local Markdown file and begin planning.
-- **Local-first and portable**: your `.md` files stay readable in any editor and remain under your control.
-- **Present without taking over**: use a compact always-on-top window or taskbar-free mini notes.
-- **Structured when useful**: enable workday files, automatic rollover, task hierarchy, or split view only when needed.
+Left shows the plan in Reading view, with directly editable task lists. Right shows the Quick Notes composer and two saved records, including a checklist with its progress.
 
 ## Core Features
 
@@ -33,23 +24,20 @@ Many productivity tools are built around projects, teams, and databases. TopPlan
 - Optional AI highlights and export use OpenCode Go by default, with automatic selection from available free models. A custom OpenAI-compatible service can also be configured.
 - A separate Settings window includes a live preview for sticky-note color and opacity.
 
-![Quick Notes showing a regular note and a checklist with progress](docs/assets/topplan-quick-notes.png)
-
-The composer switches between Markdown editing and rendered preview. Saved checklist notes show their completion count beside the title, while regular notes keep the text and time in view.
-
 ## Quick Start
 
 1. Download and install TopPlan from [GitHub Releases](https://github.com/haoiew/TopPlan/releases/latest).
 2. Select a local folder for your Markdown plan files on first launch.
 3. Edit `TopPlan.md`, or enable workday files and start with today's plan.
 4. Open an important file as a mini note when it should remain visible on the desktop.
-5. Select **Go to Quick Notes** or press `Alt+N` to capture a note from any app.
+5. Select **Go to notes**, or press `Alt+N` to capture a note from any app.
 
 The current release supports 64-bit Windows 10 and later. Microsoft Edge WebView2 Runtime is required and is already included with most current installations. The installer is unsigned, so the system may display an unknown publisher warning.
 
-## Design Principles
+## Markdown for Scripts and AI Agents
 
-TopPlan stays deliberately narrow: today's work should be visible, recording should be quick, and the files should outlive the app. Markdown is the long-term format of record, while the desktop application adds focused editing and daily workflow support without locking content into a proprietary data model.
+- **Plans.** Write `TopPlan.md` or a workday file such as `2026-12-08.md` in the workspace. Use Markdown headings for the outline and `- [ ]` or `- [x]` for task status.
+- **Quick Notes.** The default location is `QuickNotes/YYYY-MM-DD.md`. An entry starts with `## HH:MM`, and entries are separated by a standalone `---` line outside fenced code. See the [Quick Notes file format](docs/design/quick-notes-design.md#文件和写入).
 
 ## Data and Privacy
 
@@ -62,7 +50,7 @@ TopPlan stays deliberately narrow: today's work should be visible, recording sho
 
 ## Feedback and Contributions
 
-Bug reports, feature ideas, and focused pull requests are welcome in [GitHub Issues](https://github.com/haoiew/TopPlan/issues). If TopPlan is useful to you, starring the repository helps other people discover the project and lets you follow future releases.
+Bug reports, feature ideas, and focused pull requests are welcome in [GitHub Issues](https://github.com/haoiew/TopPlan/issues).
 
 ## Development
 

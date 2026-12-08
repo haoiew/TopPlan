@@ -2,7 +2,7 @@
   "name": "topplan",
   "private": true,
   "version": "0.5.0",
-  "description": "A local-first daily planner and Markdown task manager for today's plan and quick work notes.",
+  "description": "Local-first Windows daily planner and Markdown task manager with quick notes, desktop sticky notes, workday rollover, and optional AI summaries.",
   "keywords": [
     "windows",
     "desktop-app",
@@ -10,6 +10,9 @@
     "task-manager",
     "markdown",
     "local-first",
+    "note-taking",
+    "sticky-notes",
+    "workday-rollover",
     "productivity",
     "tauri",
     "svelte"
