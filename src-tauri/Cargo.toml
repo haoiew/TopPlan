@@ -1,7 +1,7 @@
 [package]
 name = "topplan"
 version = "0.5.0"
-description = "Local-first Windows daily planner and Markdown task manager with quick notes, desktop sticky notes, workday rollover, and optional AI summaries."
+description = "Always-on-top Markdown checklists for Windows with workday rollover, quick notes, and optional AI summaries."
 authors = ["Haoiew"]
 license = "CC-BY-4.0"
 repository = "https://github.com/haoiew/TopPlan"

@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+
+PackageIdentifier: Haoiew.TopPlan
+PackageVersion: 0.5.0
+InstallerType: nullsoft
+Scope: user
+InstallerSwitches:
+  Silent: /S
+  SilentWithProgress: /S
+AppsAndFeaturesEntries:
+- DisplayName: TopPlan
+  Publisher: topplan
+  ProductCode: TopPlan
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/haoiew/TopPlan/releases/download/v0.5.0/TopPlan_0.5.0_x64-setup.exe
+  InstallerSha256: 24743C94E31610E64883DBA3287CF71A775E33C8755D90EE2946E6071AC413B7
+ManifestType: installer
+ManifestVersion: 1.6.0

@@ -1,13 +1,13 @@
-# TopPlan — 本地优先的 Windows 日计划与 Markdown 任务管理器
+# TopPlan — Windows 桌面置顶 Markdown 待办
 
 [English](README.md) | 简体中文
 
 [![最新版本](https://img.shields.io/github/v/release/haoiew/TopPlan?display_name=tag&sort=semver)](https://github.com/haoiew/TopPlan/releases/latest)
 [![许可证：CC BY 4.0](https://img.shields.io/github/license/haoiew/TopPlan)](LICENSE)
 
-TopPlan 是开源的 Windows 日计划和 Markdown 任务管理工具。用它安排当天任务、随手记录工作进展，并通过桌面置顶便签保留重要事项。文件存放在你选择的本地目录，AI 整理按需使用。
+TopPlan 把可编辑的 Markdown 待办留在 Windows 桌面上。启用工作日文件后，没做完的任务会结转到下个工作日。文件保存在本地，脚本和智能体可以编辑同一份计划。随手记和 AI 整理按需使用。
 
-**[下载 Windows 安装版](https://github.com/haoiew/TopPlan/releases/latest)** · [在 GitHub 上加星](https://github.com/haoiew/TopPlan)
+**[下载 Windows 安装版](https://github.com/haoiew/TopPlan/releases/latest)** · **[用示例试跑](docs/examples/README.md)**
 
 <img src="docs/assets/topplan-portrait-overview.png" alt="两个竖版 TopPlan 窗口，左边是计划阅读视图，右边是随手记" width="760">
 

@@ -1,13 +1,13 @@
-# TopPlan — Local-first Windows Planner and Markdown Task Manager
+# TopPlan — Always-on-top Markdown Tasks for Windows
 
 English | [简体中文](README.zh-CN.md)
 
 [![Latest release](https://img.shields.io/github/v/release/haoiew/TopPlan?display_name=tag&sort=semver)](https://github.com/haoiew/TopPlan/releases/latest)
 [![License: CC BY 4.0](https://img.shields.io/github/license/haoiew/TopPlan)](LICENSE)
 
-TopPlan is an open-source Windows daily planner and Markdown task manager. Plan your day, capture quick notes, and keep important tasks visible in always-on-top desktop sticky notes. Your files stay in a local folder you choose. AI summaries are optional.
+TopPlan keeps an editable Markdown checklist on your Windows desktop. With daily files enabled, unfinished tasks carry into the next workday. Your files stay local and can be edited by scripts or agents. Quick notes and optional AI summaries are also available.
 
-**[Download for Windows](https://github.com/haoiew/TopPlan/releases/latest)** · [Star on GitHub](https://github.com/haoiew/TopPlan)
+**[Download for Windows](https://github.com/haoiew/TopPlan/releases/latest)** · **[Try the sample plan](docs/examples/README.md#try-the-sample-in-english)**
 
 <img src="docs/assets/topplan-portrait-overview.png" alt="Two portrait TopPlan windows, with the daily task list on the left and Quick Notes on the right" width="760">
 

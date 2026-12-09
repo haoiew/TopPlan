@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: Haoiew.TopPlan
+PackageVersion: 0.5.0
+PackageLocale: en-US
+Publisher: Haoiew
+PublisherUrl: https://github.com/haoiew
+PublisherSupportUrl: https://github.com/haoiew/TopPlan/issues
+PackageName: TopPlan
+PackageUrl: https://github.com/haoiew/TopPlan
+License: CC BY 4.0
+LicenseUrl: https://github.com/haoiew/TopPlan/blob/v0.5.0/LICENSE
+ShortDescription: Always-on-top Markdown checklists for Windows with workday rollover.
+Description: TopPlan stores plans and quick notes in local Markdown files. It includes desktop sticky notes, daily-file rollover, and optional AI summaries.
+ReleaseNotesUrl: https://github.com/haoiew/TopPlan/releases/tag/v0.5.0
+Tags:
+- daily-planner
+- markdown
+- note-taking
+- sticky-notes
+- task-manager
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

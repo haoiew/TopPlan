@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.6.0.schema.json
+
+PackageIdentifier: Haoiew.TopPlan
+PackageVersion: 0.5.0
+PackageLocale: zh-CN
+ShortDescription: 支持工作日结转的 Windows 桌面置顶 Markdown 待办。
+Description: TopPlan 将日计划和随手记保存为本地 Markdown 文件，提供桌面便签、工作日结转和可选的 AI 整理。
+ManifestType: locale
+ManifestVersion: 1.6.0
